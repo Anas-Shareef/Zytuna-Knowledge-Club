@@ -1,4 +1,5 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   ArrowDownLeft,
@@ -70,6 +71,10 @@ import {
   type PageTable,
 } from "@/lib/page-specs";
 import { Link, useRouterState } from "@tanstack/react-router";
+import { isLiveMoneyModule, LiveMoneyModulePage } from "@/components/live-money-pages";
+import { financeRepo } from "@/lib/finance-repositories";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import { SupabaseSessionGate } from "@/components/supabase-session-gate";
 
 const logoSrc = zythunaLogo;
 
@@ -148,6 +153,27 @@ function IconFor({ name, className }: { name: string; className?: string }) {
   return <Icon aria-hidden="true" className={className} strokeWidth={1.8} />;
 }
 
+function ApprovalCountBadge({ fallback }: { fallback?: string }) {
+  const { data, refetch } = useQuery({
+    queryKey: ["money", "approvals", "kpis"],
+    queryFn: financeRepo.kpis.approvals,
+    enabled: isSupabaseConfigured,
+    refetchInterval: 15_000,
+  });
+  const count = data?.["waiting_count"];
+  useEffect(() => {
+    const client = supabase;
+    if (!client) return;
+    const channel = client
+      .channel("zythuna-approval-badge")
+      .on("postgres_changes", { event: "*", schema: "public", table: "transaction_meta" }, () => void refetch())
+      .subscribe();
+    return () => { void client.removeChannel(channel); };
+  }, [refetch]);
+  if (isSupabaseConfigured && (typeof count === "number" || typeof count === "string")) return <span>{count}</span>;
+  return <span>{fallback ?? "0"}</span>;
+}
+
 function itemHref(role: DashboardRole, itemId: string) {
   return itemId === "dashboard" ? roleRoutes[role] : `${roleRoutes[role]}/${itemId}`;
 }
@@ -187,9 +213,9 @@ function DashboardSidebar({
         <div className="px-4 pb-2 pt-4">
           <div className="rounded-xl border border-sidebar-border bg-sidebar-accent/70 px-3 py-2.5">
             <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-sidebar-foreground/55">Viewing workspace</p>
-            <p className="mt-1 flex items-center justify-between gap-2 text-xs font-semibold">
-              {roleNames[role]}
-              <span className="rounded-full bg-sidebar-primary/15 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-sidebar-primary">Demo</span>
+              <p className="mt-1 flex items-center justify-between gap-2 text-xs font-semibold">
+               {roleNames[role]}
+               {!isSupabaseConfigured && <span className="rounded-full bg-sidebar-primary/15 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-sidebar-primary">Demo</span>}
             </p>
           </div>
         </div>
@@ -213,7 +239,7 @@ function DashboardSidebar({
                     >
                       <IconFor name={item.icon} className="size-4 shrink-0" />
                       <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                      {item.count && <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${active ? "bg-sidebar-primary-foreground/15" : "bg-sidebar-accent text-sidebar-foreground/80"}`}>{item.count}</span>}
+                      {item.count && <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${active ? "bg-sidebar-primary-foreground/15" : "bg-sidebar-accent text-sidebar-foreground/80"}`}>{role === "super-admin" && item.id === "approvals" ? <ApprovalCountBadge fallback={item.count} /> : item.count}</span>}
                     </Link>
                   );
                 })}
@@ -228,8 +254,8 @@ function DashboardSidebar({
               <span className="flex size-7 items-center justify-center rounded-lg bg-sidebar-primary/15 text-sidebar-primary"><Sparkles className="size-3.5" /></span>
               <p className="text-[11px] font-semibold">Need a hand?</p>
             </div>
-            <p className="text-[10px] leading-relaxed text-sidebar-foreground/60">This preview uses sample information only.</p>
-            <span className="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-sidebar-primary">Explore the demo <ArrowRight className="size-3" /></span>
+            <p className="text-[10px] leading-relaxed text-sidebar-foreground/60">{isSupabaseConfigured ? "Live ledger views refresh from Supabase." : "This preview uses sample information only."}</p>
+            <span className="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-sidebar-primary">{isSupabaseConfigured ? "Live data connected" : "Explore the demo"} <ArrowRight className="size-3" /></span>
           </div>
           <div className="mt-3 flex items-center justify-between px-1 text-[9px] text-sidebar-foreground/45">
             <span>Zythuna Finance</span><span>v1.0 preview</span>
@@ -729,6 +755,9 @@ function SpecKeyValue({ block }: { block: PageKeyValue }) {
 
 export function DashboardModulePage({ module }: { module: string }) {
   const { role, search } = useDashboard();
+  if (role === "super-admin" && isLiveMoneyModule(module)) {
+    return <LiveMoneyModulePage module={module} />;
+  }
   const spec = getPageSpec(role, module);
 
   if (!spec) {
@@ -746,7 +775,7 @@ export function DashboardModulePage({ module }: { module: string }) {
   return (
     <div className="space-y-4">
       <PageHeading eyebrow={`${displayTime()} · ${roleNames[role]}`} title={spec.title} subtitle={spec.subtitle} />
-      <DemoBanner />
+      {!isSupabaseConfigured && <DemoBanner />}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{spec.stats.map((stat) => <StatTile key={stat.label} stat={stat} />)}</div>
       {spec.chart && <SpecChart chart={spec.chart} />}
       {(spec.table || spec.list) && (
@@ -768,7 +797,7 @@ export function DashboardOverview() {
   return (
     <div className="space-y-4">
       <PageHeading eyebrow={`${displayTime()} · ${roleNames[role]}`} title={descriptions[role].title} subtitle={descriptions[role].subtitle} />
-      <DemoBanner />
+      {!isSupabaseConfigured && <DemoBanner />}
       {role === "super-admin" ? (
         <SuperAdminOverview search={search} range={range} onRangeChange={setRange} />
       ) : role === "admin" ? (
@@ -786,19 +815,21 @@ export function DashboardShell({ role, children }: { role: DashboardRole; childr
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
   return (
-    <DashboardContext.Provider value={{ role, search }}>
-      <div className="min-h-screen bg-background text-foreground">
+    <SupabaseSessionGate>
+      <DashboardContext.Provider value={{ role, search }}>
+        <div className="min-h-screen bg-background text-foreground">
         <div className="flex min-h-screen">
           <DashboardSidebar role={role} pathname={pathname} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
           <div className="min-w-0 flex-1">
             <DashboardHeader role={role} search={search} onSearch={setSearch} onMenu={() => setMobileOpen(true)} />
             <main className="mx-auto w-full max-w-[1640px] space-y-4 px-4 py-5 md:px-6 md:py-6 xl:px-8">
               {children}
-              <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 py-3 text-[9px] text-muted-foreground"><span>© 2026 Zythuna Finance <span className="px-1.5">·</span> Designed for clarity and trust</span><span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-brand-cyan" />Every figure shown is sample data</span></footer>
+              <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 py-3 text-[9px] text-muted-foreground"><span>© 2026 Zythuna Finance <span className="px-1.5">·</span> Designed for clarity and trust</span><span className="inline-flex items-center gap-1.5"><span className={`size-1.5 rounded-full ${isSupabaseConfigured ? "bg-success" : "bg-brand-cyan"}`} />{isSupabaseConfigured ? "Live Supabase connection" : "Demo mode — sample data"}</span></footer>
             </main>
           </div>
         </div>
-      </div>
-    </DashboardContext.Provider>
+        </div>
+      </DashboardContext.Provider>
+    </SupabaseSessionGate>
   );
 }

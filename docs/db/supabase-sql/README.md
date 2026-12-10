@@ -1,0 +1,33 @@
+# Supabase installation order
+
+Run these files in the **Supabase SQL Editor**, one complete file at a time, in this exact order. For each file click **New query**, clear the editor, paste the entire file (from its first comment through its last semicolon), then click **Run**. Never paste or run an isolated fragment from the middle of a function.
+
+1. `01_core_categories_requests.sql`
+2. `02_wallets_chit_emergency.sql`
+3. `03_zythuna_expenses_money_engine.sql`
+4. `04_kpis_rls_storage.sql`
+5. `05_rls_reads_domain_actions.sql`
+6. `06_enable_realtime.sql`
+
+Do not append the verification queries to an installation block. Do not run the verification queries until all six blocks have completed successfully. The `reconcile_ledger()` RPC is created by block 3.
+
+After all blocks succeed, run:
+
+```sql
+select public.reconcile_ledger();
+select public.kpi_transactions('today');
+select public.kpi_wallets();
+select public.kpi_approvals();
+```
+
+For production, create the first user under **Authentication → Users**, then set that user as the Super Admin from the SQL Editor:
+
+```sql
+insert into public.profiles (id, role, full_name)
+values ('PASTE_AUTH_USER_UUID_HERE', 'super_admin', 'Super Admin')
+on conflict (id) do update
+set role = excluded.role,
+    full_name = excluded.full_name;
+```
+
+Use the security-definer RPC functions (for example `record_money_event`, `chit_record_installment`, `zf_record_contribution`, `emergency_disburse`, and `expense_pay`) from the app to record money. Do not insert/update/delete ledger tables directly.

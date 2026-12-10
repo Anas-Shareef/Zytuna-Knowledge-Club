@@ -21,6 +21,15 @@ npm i
 npm run dev
 ```
 
+## Connect Supabase
+
+1. Install the SQL files in [`docs/db/supabase-sql/README.md`](docs/db/supabase-sql/README.md), in the listed order.
+2. Copy `.env.example` to `.env.local` and add the Supabase Project URL and **anon/publishable** key. Never use `service_role` in this app.
+3. Create the first user in **Supabase Authentication**, then add their user UUID to `public.profiles` with the `super_admin` role, using the SQL in the database installation guide.
+4. Restart `npm run dev` and sign in from the app.
+
+The seven Super Admin money pages (`transactions`, `wallets`, `approvals`, `chit`, `emergency`, `zythuna`, and `expenses`) use live Supabase queries and database RPCs. With no environment variables, they show an explicit Demo-mode connection message and no financial fixture rows.
+
 ## Built with
 
 - TanStack Start
