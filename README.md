@@ -30,6 +30,20 @@ npm run dev
 
 The seven Super Admin money pages (`transactions`, `wallets`, `approvals`, `chit`, `emergency`, `zythuna`, and `expenses`) use live Supabase queries and database RPCs. With no environment variables, they show an explicit Demo-mode connection message and no financial fixture rows.
 
+## Deploy to Vercel
+
+The build is configured for Vercel: `vite.config.ts` pins the Nitro preset to `vercel` (`nitro: { preset: "vercel" }`), so `npm run build` emits a Vercel Build Output API bundle under `.vercel/output/`. Connect this repository to your Vercel project (for example `zytuna-knowledge-club`) and Vercel will run the build.
+
+To connect Supabase to the Vercel deployment:
+
+1. In the Supabase project, open **Project Settings → API** and copy the **Project URL** and the **anon/publishable key**.
+2. In the Vercel project, open **Settings → Environment Variables** and add:
+   - `VITE_SUPABASE_URL` = the Supabase Project URL (for Production, Preview, and Development)
+   - `VITE_SUPABASE_ANON_KEY` = the Supabase anon/publishable key (same environments)
+3. Redeploy the Vercel project (or trigger a redeploy) so the new variables are picked up.
+
+Never put the `service_role` key in these variables; the app must use the anon key so Supabase RLS and the security-definer RPCs stay in control.
+
 ## Built with
 
 - TanStack Start
