@@ -1,4 +1,4 @@
--- ZYTHUNA FINANCE - SUPABASE INSTALL BLOCK 7 OF 7
+-- ZYTHUNA FINANCE - SUPABASE INSTALL BLOCK 7 OF 8
 -- Run after 06_enable_realtime.sql has succeeded. This block is idempotent.
 --
 -- Fixes PostgREST 403 responses such as:

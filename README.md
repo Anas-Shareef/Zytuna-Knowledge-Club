@@ -23,7 +23,7 @@ npm run dev
 
 ## Connect Supabase
 
-1. Install the SQL files in [`docs/db/supabase-sql/README.md`](docs/db/supabase-sql/README.md), in the listed order. Block `07_api_grants_rls.sql` is the API access fix: if a page reports `permission denied for table ...` (a 403 in the browser), that block was not run.
+1. Install the SQL files in [`docs/db/supabase-sql/README.md`](docs/db/supabase-sql/README.md), in the listed order (blocks `01`–`08`). Block `07_api_grants_rls.sql` is the API access fix: if a page reports `permission denied for table ...` (a 403 in the browser), that block was not run. Block `08_access_hardening.sql` replaces block 7's blanket grants with per-table and per-function allow-lists and must always be the last block run.
 2. Copy `.env.example` to `.env.local` and add the Supabase **Project URL** (`https://<project-ref>.supabase.co`, not the REST URL) and the **anon/publishable** key. Never use `service_role` in this app.
 3. Create the first user in **Supabase Authentication**, then add their user UUID to `public.profiles` with the `super_admin` role, using the SQL in the database installation guide.
 4. Restart `npm run dev` and sign in from the app.
@@ -43,6 +43,12 @@ To connect Supabase to the Vercel deployment:
 3. Redeploy the Vercel project (or trigger a redeploy) so the new variables are picked up.
 
 Never put the `service_role` key in these variables; the app must use the anon key so Supabase RLS and the security-definer RPCs stay in control.
+
+## Quality gate
+
+`.github/workflows/ci.yml` runs `npm ci`, `npx tsc --noEmit`, `npm run test` and `npm run build` on every push to `main` and every pull request. The build runs without Supabase env vars on purpose: the app must still build and show demo mode when `VITE_SUPABASE_URL` is missing.
+
+The Phase 0 audit (2026-12-11) is in [`docs/audit/phase-0.md`](docs/audit/phase-0.md): what is observed vs. reported vs. unknown, the RLS/grant/function findings, and the live checklist to run once a Super Admin session exists.
 
 ## Built with
 
