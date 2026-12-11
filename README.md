@@ -23,8 +23,8 @@ npm run dev
 
 ## Connect Supabase
 
-1. Install the SQL files in [`docs/db/supabase-sql/README.md`](docs/db/supabase-sql/README.md), in the listed order.
-2. Copy `.env.example` to `.env.local` and add the Supabase Project URL and **anon/publishable** key. Never use `service_role` in this app.
+1. Install the SQL files in [`docs/db/supabase-sql/README.md`](docs/db/supabase-sql/README.md), in the listed order. Block `07_api_grants_rls.sql` is the API access fix: if a page reports `permission denied for table ...` (a 403 in the browser), that block was not run.
+2. Copy `.env.example` to `.env.local` and add the Supabase **Project URL** (`https://<project-ref>.supabase.co`, not the REST URL) and the **anon/publishable** key. Never use `service_role` in this app.
 3. Create the first user in **Supabase Authentication**, then add their user UUID to `public.profiles` with the `super_admin` role, using the SQL in the database installation guide.
 4. Restart `npm run dev` and sign in from the app.
 
@@ -36,7 +36,7 @@ The build is configured for Vercel: `vite.config.ts` pins the Nitro preset to `v
 
 To connect Supabase to the Vercel deployment:
 
-1. In the Supabase project, open **Project Settings → API** and copy the **Project URL** and the **anon/publishable key**.
+1. In the Supabase project, open **Project Settings → API** and copy the **Project URL** (format `https://<project-ref>.supabase.co`, with no `/rest/v1` path) and the **anon/publishable key**.
 2. In the Vercel project, open **Settings → Environment Variables** and add:
    - `VITE_SUPABASE_URL` = the Supabase Project URL (for Production, Preview, and Development)
    - `VITE_SUPABASE_ANON_KEY` = the Supabase anon/publishable key (same environments)

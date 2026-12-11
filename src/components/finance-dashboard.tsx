@@ -70,11 +70,11 @@ import {
   type PageStat,
   type PageTable,
 } from "@/lib/page-specs";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { isLiveMoneyModule, LiveMoneyModulePage } from "@/components/live-money-pages";
 import { financeRepo } from "@/lib/finance-repositories";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
-import { SupabaseSessionGate } from "@/components/supabase-session-gate";
+import { SupabaseSessionGate, useSupabaseSession } from "@/components/supabase-session-gate";
 
 const logoSrc = zythunaLogo;
 
@@ -324,6 +324,13 @@ function DashboardHeader({
           )}
         </div>
         <div className="relative">
+          {isSupabaseConfigured ? (
+            <div className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-2.5 sm:px-3" title="Signed in with Supabase">
+              <span className="flex size-6 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">ZA</span>
+              <span className="hidden text-left sm:block"><span className="block text-[10px] font-semibold">{roleNames[role]}</span><span className="block text-[9px] text-muted-foreground">Signed in</span></span>
+            </div>
+          ) : (
+          <>
           <button onClick={() => setRolesOpen((open) => !open)} aria-expanded={rolesOpen} className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-2.5 transition hover:bg-accent sm:px-3">
             <span className="flex size-6 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">ZA</span>
             <span className="hidden text-left sm:block"><span className="block text-[10px] font-semibold">Preview role</span><span className="block text-[9px] text-muted-foreground">{roleNames[role]}</span></span>
@@ -340,6 +347,8 @@ function DashboardHeader({
               <div className="my-1 border-t border-border" />
               <p className="flex items-center gap-2 px-2.5 py-1.5 text-[10px] text-muted-foreground"><LogOut className="size-3" /> Sign-in is not connected</p>
             </div>
+          )}
+          </>
           )}
         </div>
       </div>
@@ -810,14 +819,37 @@ export function DashboardOverview() {
 }
 
 export function DashboardShell({ role, children }: { role: DashboardRole; children: ReactNode }) {
+  return (
+    <SupabaseSessionGate>
+      <GatedDashboardShell role={role}>{children}</GatedDashboardShell>
+    </SupabaseSessionGate>
+  );
+}
+
+function GatedDashboardShell({ role, children }: { role: DashboardRole; children: ReactNode }) {
   const [search, setSearch] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const { profile } = useSupabaseSession();
+  const router = useRouter();
+
+  // UX routing only: RLS and the security-definer RPCs remain the enforcement.
+  const expectedRole: DashboardRole | null = !profile
+    ? null
+    : profile.role === "super_admin"
+      ? "super-admin"
+      : profile.role === "member"
+        ? "member"
+        : "admin";
+
+  useEffect(() => {
+    if (!expectedRole || expectedRole === role) return;
+    void router.navigate({ to: roleRoutes[expectedRole], replace: true });
+  }, [expectedRole, role, router]);
 
   return (
-    <SupabaseSessionGate>
-      <DashboardContext.Provider value={{ role, search }}>
-        <div className="min-h-screen bg-background text-foreground">
+    <DashboardContext.Provider value={{ role, search }}>
+      <div className="min-h-screen bg-background text-foreground">
         <div className="flex min-h-screen">
           <DashboardSidebar role={role} pathname={pathname} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
           <div className="min-w-0 flex-1">
@@ -828,8 +860,7 @@ export function DashboardShell({ role, children }: { role: DashboardRole; childr
             </main>
           </div>
         </div>
-        </div>
-      </DashboardContext.Provider>
-    </SupabaseSessionGate>
+      </div>
+    </DashboardContext.Provider>
   );
 }

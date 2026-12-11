@@ -4,8 +4,9 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Download, Loader2, Plus, RefreshCw, Search, X, XCircle } from "lucide-react";
 
 import { financeRepo, type JsonRecord, type TransactionRow } from "@/lib/finance-repositories";
+import { describeFinanceError, FinanceError } from "@/lib/finance-errors";
 import { formatDate, formatMoney, paise, rupeesToPaise } from "@/lib/money";
-import { isSupabaseConfigured } from "@/lib/supabase";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 
 type ModuleKey = "transactions" | "wallets" | "approvals" | "chit" | "emergency" | "zythuna" | "expenses";
 
@@ -129,8 +130,9 @@ function StatusBadge({ status }: { status: string | null | undefined }) {
   return <span className={`inline-flex rounded-full px-2 py-1 text-[9px] font-semibold ${color}`}>{value.replaceAll("_", " ")}</span>;
 }
 
-function LiveState({ error, onRetry, children }: { error?: unknown; onRetry?: () => void; children: ReactNode }) {
+function LiveState({ error, scope, demo = false, onRetry, children }: { error?: unknown; scope: string; demo?: boolean; onRetry?: () => void; children?: ReactNode }) {
   if (!isSupabaseConfigured) {
+    if (!demo) return null;
     return (
       <section className="rounded-xl border border-brand-cyan/30 bg-brand-cyan/5 p-5 text-sm">
         <p className="font-semibold text-foreground">Demo mode — Supabase is not connected</p>
@@ -139,11 +141,19 @@ function LiveState({ error, onRetry, children }: { error?: unknown; onRetry?: ()
     );
   }
   if (error) {
+    const copy = describeFinanceError(error, scope);
     return (
-      <section className="flex items-center gap-3 rounded-xl border border-danger/20 bg-danger/5 p-5 text-sm text-danger">
+      <section role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/20 bg-danger/5 p-5 text-sm text-danger">
         <AlertCircle className="size-5 shrink-0" />
-        <div className="min-w-0 flex-1"><p className="font-semibold">Live data could not load</p><p className="mt-1 break-words text-xs">{error instanceof Error ? error.message : "Try again."}</p></div>
-        {onRetry && <button onClick={onRetry} className="rounded-md border border-danger/30 px-3 py-1.5 text-xs font-semibold">Retry</button>}
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">{copy.title}</p>
+          <p className="mt-1 break-words text-xs">{copy.detail}</p>
+        </div>
+        {copy.recovery === "sign-in" ? (
+          <button onClick={() => void supabase?.auth.signOut()} className="rounded-md border border-danger/30 px-3 py-1.5 text-xs font-semibold">Sign in again</button>
+        ) : onRetry ? (
+          <button onClick={onRetry} className="rounded-md border border-danger/30 px-3 py-1.5 text-xs font-semibold">Retry</button>
+        ) : null}
       </section>
     );
   }
@@ -173,6 +183,7 @@ function InflowChart({ module }: { module: ModuleKey }) {
   })), [query.data]);
 
   return (
+    <LiveState error={query.error} scope={`${config[module].title} chart`} onRetry={() => void query.refetch()}>
     <section className="rounded-xl border border-border/80 bg-card p-4 shadow-sm">
       <div className="flex items-start justify-between gap-3"><div><h2 className="font-heading text-sm font-bold">Inflow and outflow</h2><p className="mt-1 text-[10px] text-muted-foreground">Completed ledger transactions by month</p></div><span className="text-[9px] text-muted-foreground">₹</span></div>
       <div className="mt-3 h-[200px]">
@@ -181,6 +192,7 @@ function InflowChart({ module }: { module: ModuleKey }) {
         </ResponsiveContainer>
       </div>
     </section>
+    </LiveState>
   );
 }
 
@@ -223,7 +235,7 @@ function TransactionEntryDialog({ initialCategory, onClose }: { initialCategory?
 
 function TransactionsTable({ search, page, onPage, onVoid }: { search: string; page: number; onPage: (page: number) => void; onVoid: (id: string) => void }) {
   const query = useQuery({ queryKey: ["money", "transactions", page, search], queryFn: () => financeRepo.transactions(page, search), enabled: isSupabaseConfigured });
-  return <LiveState error={query.error} onRetry={() => void query.refetch()}><section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm"><div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left"><thead><tr className="border-b border-border bg-muted/40 text-[9px] uppercase tracking-wide text-muted-foreground"><th className="px-4 py-3">Reference</th><th className="px-4 py-3">Date</th><th className="px-4 py-3">Member</th><th className="px-4 py-3">Category</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">Status</th><th className="px-4 py-3" /></tr></thead><tbody>{query.isLoading ? <tr><td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">Loading live transactions…</td></tr> : query.data?.rows.length ? query.data.rows.map((row: TransactionRow) => <tr key={row.transaction_id} className="border-b border-border/70 last:border-0"><td className="px-4 py-3 font-mono text-[10px]">{row.ledger_transactions?.reference ?? row.transaction_id.slice(0, 8)}</td><td className="px-4 py-3 text-[10px] text-muted-foreground">{formatDate(row.ledger_transactions?.occurred_at ?? row.created_at)}</td><td className="px-4 py-3 text-[10px]">{row.members?.full_name ?? "System"}</td><td className="px-4 py-3 text-[10px]">{row.transaction_categories?.name ?? "—"}</td><td className="px-4 py-3 text-[10px] font-semibold">{row.direction === "out" ? "−" : "+"}{formatMoney(row.amount_paise)}</td><td className="px-4 py-3"><StatusBadge status={row.status} /></td><td className="px-4 py-3 text-right">{row.status === "completed" && <button onClick={() => onVoid(row.transaction_id)} className="text-[10px] font-semibold text-danger hover:underline">Void</button>}</td></tr>) : <tr><td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">No transactions match this view.</td></tr>}</tbody></table></div><Pagination page={page} count={query.data?.count ?? 0} onPage={onPage} /></section></LiveState>;
+  return <LiveState error={query.error} scope="transactions" onRetry={() => void query.refetch()}><section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm"><div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left"><thead><tr className="border-b border-border bg-muted/40 text-[9px] uppercase tracking-wide text-muted-foreground"><th className="px-4 py-3">Reference</th><th className="px-4 py-3">Date</th><th className="px-4 py-3">Member</th><th className="px-4 py-3">Category</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">Status</th><th className="px-4 py-3" /></tr></thead><tbody>{query.isLoading ? <tr><td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">Loading live transactions…</td></tr> : query.data?.rows.length ? query.data.rows.map((row: TransactionRow) => <tr key={row.transaction_id} className="border-b border-border/70 last:border-0"><td className="px-4 py-3 font-mono text-[10px]">{row.ledger_transactions?.reference ?? row.transaction_id.slice(0, 8)}</td><td className="px-4 py-3 text-[10px] text-muted-foreground">{formatDate(row.ledger_transactions?.occurred_at ?? row.created_at)}</td><td className="px-4 py-3 text-[10px]">{row.members?.full_name ?? "System"}</td><td className="px-4 py-3 text-[10px]">{row.transaction_categories?.name ?? "—"}</td><td className="px-4 py-3 text-[10px] font-semibold">{row.direction === "out" ? "−" : "+"}{formatMoney(row.amount_paise)}</td><td className="px-4 py-3"><StatusBadge status={row.status} /></td><td className="px-4 py-3 text-right">{row.status === "completed" && <button onClick={() => onVoid(row.transaction_id)} className="text-[10px] font-semibold text-danger hover:underline">Void</button>}</td></tr>) : <tr><td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">No transactions match this view.</td></tr>}</tbody></table></div><Pagination page={page} count={query.data?.count ?? 0} onPage={onPage} /></section></LiveState>;
 }
 
 function Pagination({ page, count, onPage }: { page: number; count: number; onPage: (page: number) => void }) {
@@ -232,14 +244,14 @@ function Pagination({ page, count, onPage }: { page: number; count: number; onPa
 
 function WalletsTable({ page, onPage }: { page: number; onPage: (page: number) => void }) {
   const query = useQuery({ queryKey: ["money", "wallets", page], queryFn: () => financeRepo.wallets(page), enabled: isSupabaseConfigured });
-  return <LiveState error={query.error} onRetry={() => void query.refetch()}><section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm"><div className="overflow-x-auto"><table className="w-full min-w-[800px] text-left"><thead><tr className="border-b border-border bg-muted/40 text-[9px] uppercase tracking-wide text-muted-foreground"><th className="px-4 py-3">Member</th><th className="px-4 py-3">Available</th><th className="px-4 py-3">Pending</th><th className="px-4 py-3">Locked</th><th className="px-4 py-3">KYC</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Last activity</th></tr></thead><tbody>{query.isLoading ? <tr><td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">Loading wallets…</td></tr> : query.data?.rows.length ? query.data.rows.map((row) => <tr key={row.member_id} className="border-b border-border/70 last:border-0"><td className="px-4 py-3 text-[10px] font-semibold">{row.full_name}<span className="mt-0.5 block font-normal text-muted-foreground">{row.phone ?? ""}</span></td><td className="px-4 py-3 text-[10px]">{formatMoney(row.available_paise)}</td><td className="px-4 py-3 text-[10px]">{formatMoney(row.pending_paise)}</td><td className="px-4 py-3 text-[10px]">{formatMoney(row.locked_paise)}</td><td className="px-4 py-3"><StatusBadge status={row.kyc_status} /></td><td className="px-4 py-3"><StatusBadge status={row.wallet_status} /></td><td className="px-4 py-3 text-[10px] text-muted-foreground">{formatDate(row.last_activity_at)}</td></tr>) : <tr><td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">No wallets have been created yet.</td></tr>}</tbody></table></div><Pagination page={page} count={query.data?.count ?? 0} onPage={onPage} /></section></LiveState>;
+  return <LiveState error={query.error} scope="wallets" onRetry={() => void query.refetch()}><section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm"><div className="overflow-x-auto"><table className="w-full min-w-[800px] text-left"><thead><tr className="border-b border-border bg-muted/40 text-[9px] uppercase tracking-wide text-muted-foreground"><th className="px-4 py-3">Member</th><th className="px-4 py-3">Available</th><th className="px-4 py-3">Pending</th><th className="px-4 py-3">Locked</th><th className="px-4 py-3">KYC</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Last activity</th></tr></thead><tbody>{query.isLoading ? <tr><td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">Loading wallets…</td></tr> : query.data?.rows.length ? query.data.rows.map((row) => <tr key={row.member_id} className="border-b border-border/70 last:border-0"><td className="px-4 py-3 text-[10px] font-semibold">{row.full_name}<span className="mt-0.5 block font-normal text-muted-foreground">{row.phone ?? ""}</span></td><td className="px-4 py-3 text-[10px]">{formatMoney(row.available_paise)}</td><td className="px-4 py-3 text-[10px]">{formatMoney(row.pending_paise)}</td><td className="px-4 py-3 text-[10px]">{formatMoney(row.locked_paise)}</td><td className="px-4 py-3"><StatusBadge status={row.kyc_status} /></td><td className="px-4 py-3"><StatusBadge status={row.wallet_status} /></td><td className="px-4 py-3 text-[10px] text-muted-foreground">{formatDate(row.last_activity_at)}</td></tr>) : <tr><td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">No wallets have been created yet.</td></tr>}</tbody></table></div><Pagination page={page} count={query.data?.count ?? 0} onPage={onPage} /></section></LiveState>;
 }
 
 function ApprovalsTable() {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["money", "approvals"], queryFn: () => financeRepo.approvals(), enabled: isSupabaseConfigured });
   const mutation = useMutation({ mutationFn: ({ id, approved }: { id: string; approved: boolean }) => approved ? financeRepo.approve(id) : financeRepo.reject(id, "Rejected by administrator"), onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["money"] }) });
-  return <LiveState error={query.error} onRetry={() => void query.refetch()}><section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm"><div className="overflow-x-auto"><table className="w-full min-w-[800px] text-left"><thead><tr className="border-b border-border bg-muted/40 text-[9px] uppercase tracking-wide text-muted-foreground"><th className="px-4 py-3">Type</th><th className="px-4 py-3">Member</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">Submitted</th><th className="px-4 py-3">Approval</th><th className="px-4 py-3" /></tr></thead><tbody>{query.isLoading ? <tr><td colSpan={6} className="px-4 py-10 text-center text-xs text-muted-foreground">Loading approval queue…</td></tr> : query.data?.rows.length ? query.data.rows.map((row) => <tr key={row.transaction_id} className="border-b border-border/70 last:border-0"><td className="px-4 py-3 text-[10px] font-semibold">{row.type}<span className="mt-0.5 block font-mono text-[9px] font-normal text-muted-foreground">{row.reference}</span></td><td className="px-4 py-3 text-[10px]">{row.member_name ?? "System"}</td><td className="px-4 py-3 text-[10px] font-semibold">{formatMoney(row.amount_paise)}</td><td className="px-4 py-3 text-[10px] text-muted-foreground">{Number(row.age_hours).toFixed(1)}h ago</td><td className="px-4 py-3 text-[10px]">{row.approvals_received}/{row.required_approvals}</td><td className="flex gap-2 px-4 py-3"><button disabled={mutation.isPending || row.approvals_received < row.required_approvals} onClick={() => mutation.mutate({ id: row.transaction_id, approved: true })} className="inline-flex items-center gap-1 rounded bg-success/10 px-2 py-1 text-[10px] font-semibold text-success"><Check className="size-3" />Approve</button><button disabled={mutation.isPending} onClick={() => mutation.mutate({ id: row.transaction_id, approved: false })} className="inline-flex items-center gap-1 rounded bg-danger/10 px-2 py-1 text-[10px] font-semibold text-danger"><XCircle className="size-3" />Reject</button></td></tr>) : <tr><td colSpan={6} className="px-4 py-10 text-center text-xs text-muted-foreground">The approval queue is clear.</td></tr>}</tbody></table></div>{mutation.error && <p className="border-t border-danger/20 bg-danger/5 px-4 py-2 text-xs text-danger">{mutation.error.message}</p>}</section></LiveState>;
+  return <LiveState error={query.error} scope="approvals" onRetry={() => void query.refetch()}><section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm"><div className="overflow-x-auto"><table className="w-full min-w-[800px] text-left"><thead><tr className="border-b border-border bg-muted/40 text-[9px] uppercase tracking-wide text-muted-foreground"><th className="px-4 py-3">Type</th><th className="px-4 py-3">Member</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">Submitted</th><th className="px-4 py-3">Approval</th><th className="px-4 py-3" /></tr></thead><tbody>{query.isLoading ? <tr><td colSpan={6} className="px-4 py-10 text-center text-xs text-muted-foreground">Loading approval queue…</td></tr> : query.data?.rows.length ? query.data.rows.map((row) => <tr key={row.transaction_id} className="border-b border-border/70 last:border-0"><td className="px-4 py-3 text-[10px] font-semibold">{row.type}<span className="mt-0.5 block font-mono text-[9px] font-normal text-muted-foreground">{row.reference}</span></td><td className="px-4 py-3 text-[10px]">{row.member_name ?? "System"}</td><td className="px-4 py-3 text-[10px] font-semibold">{formatMoney(row.amount_paise)}</td><td className="px-4 py-3 text-[10px] text-muted-foreground">{Number(row.age_hours).toFixed(1)}h ago</td><td className="px-4 py-3 text-[10px]">{row.approvals_received}/{row.required_approvals}</td><td className="flex gap-2 px-4 py-3"><button disabled={mutation.isPending || row.approvals_received < row.required_approvals} onClick={() => mutation.mutate({ id: row.transaction_id, approved: true })} className="inline-flex items-center gap-1 rounded bg-success/10 px-2 py-1 text-[10px] font-semibold text-success"><Check className="size-3" />Approve</button><button disabled={mutation.isPending} onClick={() => mutation.mutate({ id: row.transaction_id, approved: false })} className="inline-flex items-center gap-1 rounded bg-danger/10 px-2 py-1 text-[10px] font-semibold text-danger"><XCircle className="size-3" />Reject</button></td></tr>) : <tr><td colSpan={6} className="px-4 py-10 text-center text-xs text-muted-foreground">The approval queue is clear.</td></tr>}</tbody></table></div>{mutation.error && <p className="border-t border-danger/20 bg-danger/5 px-4 py-2 text-xs text-danger">{mutation.error.message}</p>}</section></LiveState>;
 }
 
 function DomainTable({ module, page, onPage }: { module: Exclude<ModuleKey, "transactions" | "wallets" | "approvals">; page: number; onPage: (page: number) => void }) {
@@ -253,7 +265,7 @@ function DomainTable({ module, page, onPage }: { module: Exclude<ModuleKey, "tra
     if (module === "zythuna") return [(row["members"] as JsonRecord | null)?.["full_name"] ?? "—", row["cycle_month"], formatMoney(row["amount_paise"]), row["status"], formatDate(row["created_at"] as string)];
     return [row["reference"], (row["members"] as JsonRecord | null)?.["full_name"] ?? "—", row["vendor"] ?? "—", formatMoney(row["amount_paise"]), row["status"]];
   };
-  return <LiveState error={query.error} onRetry={() => void query.refetch()}><section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm"><div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left"><thead><tr className="border-b border-border bg-muted/40 text-[9px] uppercase tracking-wide text-muted-foreground">{columns.map((column) => <th key={column} className="px-4 py-3">{column}</th>)}</tr></thead><tbody>{query.isLoading ? <tr><td colSpan={columns.length} className="px-4 py-10 text-center text-xs text-muted-foreground">Loading live records…</td></tr> : query.data?.rows.length ? query.data.rows.map((row) => <tr key={String(row["id"])} className="border-b border-border/70 last:border-0">{cellValues(row).map((value, index) => <td key={index} className="px-4 py-3 text-[10px]">{index === domainStatusIndex ? <StatusBadge status={String(value)} /> : String(value ?? "—")}</td>)}</tr>) : <tr><td colSpan={columns.length} className="px-4 py-10 text-center text-xs text-muted-foreground">No live records yet.</td></tr>}</tbody></table></div><Pagination page={page} count={query.data?.count ?? 0} onPage={onPage} /></section></LiveState>;
+  return <LiveState error={query.error} scope={config[module].title} onRetry={() => void query.refetch()}><section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm"><div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left"><thead><tr className="border-b border-border bg-muted/40 text-[9px] uppercase tracking-wide text-muted-foreground">{columns.map((column) => <th key={column} className="px-4 py-3">{column}</th>)}</tr></thead><tbody>{query.isLoading ? <tr><td colSpan={columns.length} className="px-4 py-10 text-center text-xs text-muted-foreground">Loading live records…</td></tr> : query.data?.rows.length ? query.data.rows.map((row) => <tr key={String(row["id"])} className="border-b border-border/70 last:border-0">{cellValues(row).map((value, index) => <td key={index} className="px-4 py-3 text-[10px]">{index === domainStatusIndex ? <StatusBadge status={String(value)} /> : String(value ?? "—")}</td>)}</tr>) : <tr><td colSpan={columns.length} className="px-4 py-10 text-center text-xs text-muted-foreground">No live records yet.</td></tr>}</tbody></table></div><Pagination page={page} count={query.data?.count ?? 0} onPage={onPage} /></section></LiveState>;
 }
 
 export function LiveMoneyModulePage({ module }: { module: ModuleKey }) {
@@ -262,14 +274,39 @@ export function LiveMoneyModulePage({ module }: { module: ModuleKey }) {
   const [entryOpen, setEntryOpen] = useState(false);
   const [voiding, setVoiding] = useState<string | null>(null);
   const queryClient = useQueryClient();
-  const kpis = useQuery({ queryKey: ["money", module, "kpis"], queryFn: () => financeRepo.kpis[module](), enabled: isSupabaseConfigured });
+  const permission = useQuery({
+    queryKey: ["permission", module],
+    queryFn: () => financeRepo.canView(module),
+    enabled: isSupabaseConfigured,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  // A failed check must not block the page: the data queries show their own error.
+  const allowed = !isSupabaseConfigured || permission.isError || permission.data === true;
+  const kpis = useQuery({ queryKey: ["money", module, "kpis"], queryFn: () => financeRepo.kpis[module](), enabled: isSupabaseConfigured && allowed });
   const voidMutation = useMutation({ mutationFn: (id: string) => financeRepo.void(id, "Voided by Super Admin"), onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["money"] }); setVoiding(null); } });
   const initialCategory = module === "wallets" ? "WALLET_TOPUP" : undefined;
+
+  if (isSupabaseConfigured && permission.data === false) {
+    return (
+      <div className="space-y-4">
+        <header>
+          <p className="mb-1 text-[9px] font-semibold uppercase tracking-[0.15em] text-brand-teal">Super Admin</p>
+          <h1 className="font-heading text-[26px] font-extrabold tracking-tight">{config[module].title}</h1>
+          <p className="mt-1 max-w-2xl text-[11px] text-muted-foreground">{config[module].subtitle}</p>
+        </header>
+        <LiveState
+          error={new FinanceError(`Your role cannot view ${config[module].title}.`, { kind: "permission" })}
+          scope={config[module].title}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="mb-1 text-[9px] font-semibold uppercase tracking-[0.15em] text-brand-teal">Live Super Admin</p><h1 className="font-heading text-[26px] font-extrabold tracking-tight">{config[module].title}</h1><p className="mt-1 max-w-2xl text-[11px] text-muted-foreground">{config[module].subtitle}</p></div><div className="flex gap-2"><button disabled={!isSupabaseConfigured} onClick={() => void queryClient.invalidateQueries({ queryKey: ["money", module] })} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs font-semibold disabled:opacity-50"><RefreshCw className="size-3.5" />Refresh</button>{config[module].primary && <button disabled={!isSupabaseConfigured} onClick={() => setEntryOpen(true)} className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"><Plus className="size-3.5" />{config[module].primary}</button>}</div></header>
-      <LiveState error={kpis.error} onRetry={() => void kpis.refetch()}><KpiStrip module={module} values={kpis.data} /></LiveState>
+      <LiveState error={kpis.error} scope={config[module].title} demo onRetry={() => void kpis.refetch()}><KpiStrip module={module} values={kpis.data} /></LiveState>
       {module !== "approvals" && <InflowChart module={module} />}
       {module === "transactions" && <><div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3"><label className="flex h-9 min-w-[240px] flex-1 items-center gap-2 rounded-md border border-input bg-background px-3 text-xs"><Search className="size-3.5 text-muted-foreground" /><input value={search} onChange={(event) => { setPage(0); setSearch(event.target.value); }} placeholder="Search UTR or note" className="w-full bg-transparent outline-none" /></label><button className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary"><Download className="size-3.5" />Export coming next</button></div><TransactionsTable search={search} page={page} onPage={setPage} onVoid={setVoiding} /></>}
       {module === "wallets" && <WalletsTable page={page} onPage={setPage} />}

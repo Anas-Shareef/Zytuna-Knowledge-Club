@@ -1,4 +1,5 @@
 import { requireSupabase } from "@/lib/supabase";
+import { toFinanceError } from "@/lib/finance-errors";
 
 export type JsonRecord = Record<string, unknown>;
 
@@ -46,15 +47,27 @@ export type ApprovalRow = {
   has_proof: boolean;
 };
 
-export type MemberOption = { id: string; full_name: string; phone: string | null };
-export type CategoryOption = { id: string; code: string; name: string; module: string; direction: string };
+export type MemberOption = {
+  id: string;
+  full_name: string;
+  phone: string | null;
+};
+export type CategoryOption = {
+  id: string;
+  code: string;
+  name: string;
+  module: string;
+  direction: string;
+};
 
-function throwIfError(error: { message: string } | null) {
-  if (error) throw new Error(error.message);
+function throwIfError(
+  error: { message: string; code?: string; status?: number } | null,
+) {
+  if (error) throw toFinanceError(error);
 }
 
 export function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "The request could not be completed.";
+  return toFinanceError(error).message;
 }
 
 async function rpcJson(name: string, params: JsonRecord = {}) {
@@ -63,19 +76,35 @@ async function rpcJson(name: string, params: JsonRecord = {}) {
   return (data ?? {}) as JsonRecord;
 }
 
-async function pageRows<T>(table: string, columns: string, page: number, search = "", order = "created_at") {
+async function pageRows<T>(
+  table: string,
+  columns: string,
+  page: number,
+  search = "",
+  order = "created_at",
+) {
   const client = requireSupabase();
   const from = page * 25;
-  let query = client.from(table).select(columns, { count: "exact" }).order(order, { ascending: false }).range(from, from + 24);
+  let query = client
+    .from(table)
+    .select(columns, { count: "exact" })
+    .order(order, { ascending: false })
+    .range(from, from + 24);
   // The shared table helper only searches fields guaranteed on transaction_meta.
   // Member/reference search is handled by dedicated RPCs when added server-side.
-  if (search) query = query.or(`external_ref.ilike.%${search}%,note.ilike.%${search}%`);
+  if (search)
+    query = query.or(`external_ref.ilike.%${search}%,note.ilike.%${search}%`);
   const { data, error, count } = await query;
   throwIfError(error);
   return { rows: (data ?? []) as T[], count: count ?? 0 };
 }
 
 export const financeRepo = {
+  canView: async (module: string) => {
+    const { data, error } = await requireSupabase().rpc("has_permission", { p_module: module, p_action: "view" });
+    throwIfError(error);
+    return data === true;
+  },
   transactions: (page = 0, search = "") =>
     pageRows<TransactionRow>(
       "transaction_meta",
@@ -83,9 +112,13 @@ export const financeRepo = {
       page,
       search,
     ),
-  wallets: (page = 0) => pageRows<WalletRow>("wallet_accounts", "*", page, "", "last_activity_at"),
+  wallets: (page = 0) =>
+    pageRows<WalletRow>("wallet_accounts", "*", page, "", "last_activity_at"),
   approvals: async (page = 0) => {
-    const { data, error } = await requireSupabase().rpc("approval_queue", { p_limit: 25, p_offset: page * 25 });
+    const { data, error } = await requireSupabase().rpc("approval_queue", {
+      p_limit: 25,
+      p_offset: page * 25,
+    });
     throwIfError(error);
     return { rows: (data ?? []) as ApprovalRow[], count: (data ?? []).length };
   },
@@ -99,9 +132,16 @@ export const financeRepo = {
     expenses: () => rpcJson("kpi_expenses", { p_period: "month" }),
   },
   series: async (module?: string) => {
-    const { data, error } = await requireSupabase().rpc("series_inflow_outflow", { p_module: module ?? null, p_grain: "month" });
+    const { data, error } = await requireSupabase().rpc(
+      "series_inflow_outflow",
+      { p_module: module ?? null, p_grain: "month" },
+    );
     throwIfError(error);
-    return (data ?? []) as { bucket: string; inflow_paise: string | number; outflow_paise: string | number }[];
+    return (data ?? []) as {
+      bucket: string;
+      inflow_paise: string | number;
+      outflow_paise: string | number;
+    }[];
   },
   categories: async () => {
     const { data, error } = await requireSupabase()
@@ -113,16 +153,44 @@ export const financeRepo = {
     return (data ?? []) as CategoryOption[];
   },
   members: async (search = "") => {
-    let query = requireSupabase().from("members").select("id,full_name,phone").eq("status", "active").is("deleted_at", null).order("full_name").limit(100);
+    let query = requireSupabase()
+      .from("members")
+      .select("id,full_name,phone")
+      .eq("status", "active")
+      .is("deleted_at", null)
+      .order("full_name")
+      .limit(100);
     if (search) query = query.ilike("full_name", `%${search}%`);
     const { data, error } = await query;
     throwIfError(error);
     return (data ?? []) as MemberOption[];
   },
-  chitGroups: (page = 0) => pageRows<JsonRecord>("chit_groups", "*", page, "", "created_at"),
-  emergencyRequests: (page = 0) => pageRows<JsonRecord>("emergency_requests", "*,members(full_name),emergency_reasons(name)", page, "", "created_at"),
-  zythunaContributions: (page = 0) => pageRows<JsonRecord>("zf_contributions", "*,members(full_name)", page, "", "created_at"),
-  expenses: (page = 0) => pageRows<JsonRecord>("expenses", "*,members(full_name),expense_categories(name)", page, "", "created_at"),
+  chitGroups: (page = 0) =>
+    pageRows<JsonRecord>("chit_groups", "*", page, "", "created_at"),
+  emergencyRequests: (page = 0) =>
+    pageRows<JsonRecord>(
+      "emergency_requests",
+      "*,members(full_name),emergency_reasons(name)",
+      page,
+      "",
+      "created_at",
+    ),
+  zythunaContributions: (page = 0) =>
+    pageRows<JsonRecord>(
+      "zf_contributions",
+      "*,members(full_name)",
+      page,
+      "",
+      "created_at",
+    ),
+  expenses: (page = 0) =>
+    pageRows<JsonRecord>(
+      "expenses",
+      "*,members(full_name),expense_categories(name)",
+      page,
+      "",
+      "created_at",
+    ),
   recordMoneyEvent: async (input: {
     category: string;
     memberId: string | null;
@@ -144,17 +212,26 @@ export const financeRepo = {
     return data as string;
   },
   approve: async (transactionId: string) => {
-    const { data, error } = await requireSupabase().rpc("approve_money_event", { p_transaction_id: transactionId, p_note: null });
+    const { data, error } = await requireSupabase().rpc("approve_money_event", {
+      p_transaction_id: transactionId,
+      p_note: null,
+    });
     throwIfError(error);
     return data as string;
   },
   reject: async (transactionId: string, reason: string) => {
-    const { data, error } = await requireSupabase().rpc("reject_money_event", { p_transaction_id: transactionId, p_reason: reason });
+    const { data, error } = await requireSupabase().rpc("reject_money_event", {
+      p_transaction_id: transactionId,
+      p_reason: reason,
+    });
     throwIfError(error);
     return data as string;
   },
   void: async (transactionId: string, reason: string) => {
-    const { data, error } = await requireSupabase().rpc("void_transaction", { p_transaction_id: transactionId, p_reason: reason });
+    const { data, error } = await requireSupabase().rpc("void_transaction", {
+      p_transaction_id: transactionId,
+      p_reason: reason,
+    });
     throwIfError(error);
     return data as string;
   },
