@@ -5,7 +5,7 @@ import { getPageSpec } from "@/lib/page-specs";
 
 export const Route = createFileRoute("/member/$module")({
   head: ({ params }) => ({
-    meta: [{ title: `Zythuna Finance — ${getPageSpec("member", params.module)?.title ?? "Not found"}` }],
+    meta: [{ title: `Zytuna — ${getPageSpec("member", params.module)?.title ?? "Not found"}` }],
   }),
   component: MemberModule,
 });

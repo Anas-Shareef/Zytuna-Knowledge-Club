@@ -15,16 +15,16 @@ export type StatCardProps = {
   label: string;
   value: string;
   /** Raw number for the first-load count-up; pair with `formatAnimated`. */
-  numericValue?: number;
-  formatAnimated?: (value: number) => string;
+  numericValue?: number | undefined;
+  formatAnimated?: ((value: number) => string) | undefined;
   /** Exact full value shown on hover when the tile is abbreviated. */
-  tooltipValue?: string;
+  tooltipValue?: string | undefined;
   icon: LucideIcon;
   delta?: StatDelta | undefined;
-  comparisonText?: string;
-  sparkline?: number[];
-  footer?: ReactNode;
-  onClick?: () => void;
+  comparisonText?: string | undefined;
+  sparkline?: number[] | undefined;
+  footer?: ReactNode | undefined;
+  onClick?: (() => void) | undefined;
 };
 
 function useReducedMotion(): boolean {

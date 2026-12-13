@@ -1,7 +1,6 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertCircle,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -11,9 +10,16 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  UserCheck,
   UserPlus,
+  Users,
+  UserX,
+  X,
 } from "lucide-react";
 
+import { LiveState } from "@/components/live-money-pages";
+import { useSupabaseSession } from "@/components/supabase-session-gate";
+import { PageHeader, RoleChip, StatCard, StatusPill } from "@/components/ui-kit";
 import {
   ADMIN_PAGE_SIZE,
   adminRepo,
@@ -27,18 +33,10 @@ import {
 import { FinanceError } from "@/lib/finance-errors";
 import { formatDate } from "@/lib/money";
 import { isSupabaseConfigured } from "@/lib/supabase";
-import { useSupabaseSession } from "@/components/supabase-session-gate";
-import { LiveState, StatusBadge } from "@/components/live-money-pages";
 
 /**
- * Super Admin > Admins.
- *
- * Adding an admin creates the account immediately: email, name, temporary
- * password and module permissions. Nothing is emailed, and the service-role key
- * stays out of the browser — `admin_create_account()` writes the Auth user
- * inside Postgres. Every button calls a security-definer RPC that re-checks
- * "is super admin" and refuses self-targeting, so this file is presentation and
- * query-cache management only.
+ * Super Admin > Admins — Calm Ledger · Teal.
+ * Every button calls a security-definer RPC that re-checks super_admin in Postgres.
  */
 
 const STATUS_FILTERS = [
@@ -47,7 +45,6 @@ const STATUS_FILTERS = [
   { value: "suspended", label: "Suspended" },
 ];
 
-/** Readable temporary password: no 0/O/1/I/l to survive being read aloud. */
 function generatePassword(length = 20) {
   const alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const bytes = new Uint32Array(length);
@@ -65,21 +62,34 @@ function permissionLabels(permissions: string[] | null | undefined) {
 
 function PermissionChips({ permissions }: { permissions: string[] | null | undefined }) {
   const labels = permissionLabels(permissions);
-  const visible = labels.slice(0, 2);
+  const visible = labels.slice(0, 3);
   const extra = labels.length - visible.length;
   return (
-    <span className="flex max-w-[220px] flex-wrap gap-1">
+    <span className="flex max-w-[260px] flex-wrap gap-1">
       {(permissions?.length ?? 0) === 0 ? (
-        <span className="text-[10px] text-muted-foreground">No access</span>
+        <span className="text-[12px]" style={{ color: "var(--ink-500)" }}>
+          No access
+        </span>
       ) : (
         visible.map((label) => (
-          <span key={label} className="rounded bg-muted px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground">
+          <span
+            key={label}
+            className="rounded-[6px] px-2 py-0.5 text-[11px] font-medium"
+            style={{
+              background: "var(--brand-50)",
+              color: "var(--ink-700)",
+              border: "1px solid var(--border)",
+            }}
+          >
             {label}
           </span>
         ))
       )}
       {extra > 0 && (
-        <span className="rounded bg-brand-cyan/10 px-1.5 py-0.5 text-[9px] font-semibold text-brand-teal">
+        <span
+          className="rounded-[6px] px-2 py-0.5 text-[11px] font-semibold"
+          style={{ background: "var(--brand-100)", color: "var(--brand-800)" }}
+        >
           +{extra}
         </span>
       )}
@@ -99,12 +109,41 @@ function Dialog({
   children: ReactNode;
 }) {
   return (
-    <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-foreground/30 p-4 sm:items-center">
-      <div role="dialog" aria-modal="true" aria-label={title} className="my-8 w-full max-w-lg rounded-xl bg-card p-5 shadow-2xl">
-        <h2 className="font-heading text-lg font-bold">{title}</h2>
-        {description && <p className="mt-1 text-[11px] text-muted-foreground">{description}</p>}
+    <div
+      className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto p-4 backdrop-blur-sm sm:items-center"
+      style={{ background: "var(--overlay)" }}
+      onMouseDown={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onMouseDown={(event) => event.stopPropagation()}
+        className="zk-card my-8 w-full max-w-lg p-6"
+        style={{ boxShadow: "var(--shadow-lift)" }}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[18px] font-semibold" style={{ color: "var(--ink-900)" }}>
+              {title}
+            </h2>
+            {description && (
+              <p className="mt-1 text-[12.5px]" style={{ color: "var(--ink-500)" }}>
+                {description}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close dialog"
+            className="zk-icon-btn border-0 bg-transparent"
+            style={{ width: 32, height: 32 }}
+          >
+            <X size={16} />
+          </button>
+        </div>
         <div className="mt-4">{children}</div>
-        <button onClick={onClose} className="sr-only">Close</button>
       </div>
     </div>
   );
@@ -123,26 +162,37 @@ function PermissionPicker({
 }) {
   const groups = useMemo(() => groupPermissions(catalog), [catalog]);
   if (groups.length === 0) {
-    return <p className="text-[11px] text-muted-foreground">Loading permission catalog…</p>;
+    return (
+      <p className="text-[12px]" style={{ color: "var(--ink-500)" }}>
+        Loading permission catalog…
+      </p>
+    );
   }
   return (
-    <div className="max-h-72 space-y-3 overflow-y-auto rounded-lg border border-border p-3">
+    <div
+      className="zk-scroll max-h-72 space-y-3 overflow-y-auto rounded-[12px] p-3.5"
+      style={{ border: "1px solid var(--border)", background: "var(--surface-muted)" }}
+    >
       {groups.map((group) => (
         <fieldset key={group.module}>
-          <legend className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+          <legend className="zk-overline" style={{ color: "var(--ink-500)" }}>
             {titleCaseModule(group.module)}
           </legend>
-          <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1.5">
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
             {group.options.map((option) => {
               const key = `${option.module}.${option.action}`;
               return (
-                <label key={key} className="inline-flex items-center gap-1.5 text-[11px]">
+                <label
+                  key={key}
+                  className="inline-flex items-center gap-2 text-[12.5px]"
+                  style={{ color: "var(--ink-900)" }}
+                >
                   <input
                     type="checkbox"
                     checked={selected.has(key)}
                     disabled={disabled}
                     onChange={() => onToggle(key)}
-                    className="size-3.5 rounded border-input accent-[var(--brand-teal,#0f7f9b)]"
+                    className="size-4 rounded accent-[var(--brand-700)]"
                   />
                   {option.label}
                 </label>
@@ -178,7 +228,12 @@ export function AddAdminDialog({
   const [showPassword, setShowPassword] = useState(true);
   const [copied, setCopied] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(
-    () => new Set(catalog.filter((option) => option.action === "view").map((option) => `${option.module}.${option.action}`)),
+    () =>
+      new Set(
+        catalog
+          .filter((option) => option.action === "view")
+          .map((option) => `${option.module}.${option.action}`),
+      ),
   );
 
   const mutation = useMutation({
@@ -190,9 +245,7 @@ export function AddAdminDialog({
     },
   });
 
-  const created = mutation.isSuccess;
-
-  if (created) {
+  if (mutation.isSuccess) {
     return (
       <Dialog
         title="Account created"
@@ -200,18 +253,27 @@ export function AddAdminDialog({
         onClose={onClose}
       >
         <div className="space-y-3">
-          <dl className="divide-y divide-border rounded-lg border border-border text-[11px]">
-            <div className="flex items-center justify-between gap-3 px-3 py-2">
-              <dt className="text-muted-foreground">Email</dt>
-              <dd className="truncate font-semibold">{email.trim()}</dd>
+          <dl
+            className="divide-y rounded-[12px] text-[12.5px]"
+            style={{ border: "1px solid var(--border)", borderColor: "var(--border)" }}
+          >
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+              <dt style={{ color: "var(--ink-500)" }}>Email</dt>
+              <dd className="truncate font-semibold" style={{ color: "var(--ink-900)" }}>
+                {email.trim()}
+              </dd>
             </div>
-            <div className="flex items-center justify-between gap-3 px-3 py-2">
-              <dt className="text-muted-foreground">Temporary password</dt>
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+              <dt style={{ color: "var(--ink-500)" }}>Temporary password</dt>
               <dd className="flex min-w-0 items-center gap-2">
-                <code className="truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+                <code
+                  className="truncate rounded px-2 py-0.5 font-mono text-[12px]"
+                  style={{ background: "var(--brand-50)", color: "var(--ink-900)" }}
+                >
                   {showPassword ? password : "•".repeat(password.length)}
                 </code>
                 <button
+                  type="button"
                   onClick={() => {
                     if (!navigator.clipboard) return;
                     void navigator.clipboard.writeText(password).then(() => {
@@ -219,27 +281,33 @@ export function AddAdminDialog({
                       setTimeout(() => setCopied(false), 2000);
                     });
                   }}
-                  className="shrink-0 rounded border border-border p-1"
+                  className="zk-icon-btn"
+                  style={{ width: 28, height: 28 }}
                   aria-label="Copy password"
                 >
-                  {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+                  {copied ? (
+                    <Check size={13} style={{ color: "var(--success)" }} />
+                  ) : (
+                    <Copy size={13} />
+                  )}
                 </button>
               </dd>
             </div>
-            <div className="flex items-center justify-between gap-3 px-3 py-2">
-              <dt className="text-muted-foreground">Module access</dt>
-              <dd className="font-semibold">{selected.size === 0 ? "No access" : `${selected.size} permissions`}</dd>
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+              <dt style={{ color: "var(--ink-500)" }}>Module access</dt>
+              <dd className="font-semibold" style={{ color: "var(--ink-900)" }}>
+                {selected.size === 0 ? "No access" : `${selected.size} permissions`}
+              </dd>
             </div>
           </dl>
-          <p className="rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-[10px] text-warning">
-            This password is shown once. If it is lost, set a new one from Supabase → Authentication → Users, or delete the
-            account and add it again.
+          <p
+            className="rounded-[10px] px-3.5 py-2.5 text-[12px]"
+            style={{ background: "var(--warning-bg)", color: "var(--warning)" }}
+          >
+            This password is shown once. Copy and share it securely before closing.
           </p>
           <div className="flex justify-end">
-            <button
-              onClick={onClose}
-              className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground"
-            >
+            <button type="button" onClick={onClose} className="zk-btn zk-btn-primary">
               Done
             </button>
           </div>
@@ -259,33 +327,38 @@ export function AddAdminDialog({
           event.preventDefault();
           mutation.mutate();
         }}
-        className="space-y-3"
+        className="space-y-3.5"
       >
-        <label className="grid gap-1 text-xs font-medium">
+        <label className="grid gap-1.5 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
           Email address
           <input
             required
             type="email"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
-            placeholder="name@example.com"
-            className="h-10 rounded-md border border-input bg-background px-3 text-sm font-normal"
+            placeholder="name@zytuna.org"
+            className="zk-input"
           />
         </label>
-        <label className="grid gap-1 text-xs font-medium">
+        <label className="grid gap-1.5 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
           Full name
           <input
             value={fullName}
             onChange={(event) => setFullName(event.target.value)}
             placeholder="Optional"
-            className="h-10 rounded-md border border-input bg-background px-3 text-sm font-normal"
+            className="zk-input"
           />
         </label>
-        <div className="grid gap-1">
-          <div className="flex items-center justify-between gap-2 text-xs font-medium">
+        <div className="grid gap-1.5">
+          <div className="flex items-center justify-between gap-2 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
             <label htmlFor="new-admin-password">Temporary password</label>
-            <span className="flex items-center gap-2 text-[10px] font-normal">
-              <button type="button" onClick={() => setShowPassword((value) => !value)} className="underline">
+            <span className="flex items-center gap-3 text-[11.5px] font-medium">
+              <button
+                type="button"
+                onClick={() => setShowPassword((value) => !value)}
+                style={{ color: "var(--brand-700)" }}
+                className="hover:underline"
+              >
                 {showPassword ? "Hide" : "Show"}
               </button>
               <button
@@ -294,7 +367,8 @@ export function AddAdminDialog({
                   setPassword(generatePassword());
                   setShowPassword(true);
                 }}
-                className="underline"
+                style={{ color: "var(--brand-700)" }}
+                className="hover:underline"
               >
                 Regenerate
               </button>
@@ -307,40 +381,40 @@ export function AddAdminDialog({
             type={showPassword ? "text" : "password"}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            className="h-10 rounded-md border border-input bg-background px-3 font-mono text-sm font-normal"
+            className="zk-input font-mono"
           />
-          <span className="text-[10px] font-normal text-muted-foreground">
-            At least 10 characters. It is shown once after saving, so copy it before closing.
+          <span className="text-[11px]" style={{ color: "var(--ink-500)" }}>
+            At least 10 characters. Shown once after saving.
           </span>
         </div>
         <div>
-          <p className="mb-1.5 text-xs font-medium">Module access</p>
+          <p className="mb-1.5 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
+            Module access
+          </p>
           <PermissionPicker
             catalog={catalog}
             selected={selected}
             onToggle={(key) => setSelected((current) => toggleKey(current, key))}
           />
-          <p className="mt-1.5 text-[10px] text-muted-foreground">
+          <p className="mt-1.5 text-[11.5px]" style={{ color: "var(--ink-500)" }}>
             {selected.size} permission{selected.size === 1 ? "" : "s"} selected. View-only access is pre-selected.
           </p>
         </div>
         {mutation.error && (
-          <p className="text-xs text-danger">
+          <p className="rounded-[10px] px-3 py-2 text-[12.5px]" style={{ background: "var(--danger-bg)", color: "var(--danger)" }}>
             {mutation.error.message}
             {mutation.error instanceof FinanceError && mutation.error.kind === "conflict"
               ? " Promote the existing member instead."
               : ""}
           </p>
         )}
-        <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="rounded-md border border-border px-3 py-2 text-xs font-semibold">
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" onClick={onClose} className="zk-btn zk-btn-secondary">
             Cancel
           </button>
-          <button
-            disabled={mutation.isPending}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-60"
-          >
-            {mutation.isPending && <Loader2 className="size-3 animate-spin" />}Create account
+          <button type="submit" disabled={mutation.isPending} className="zk-btn zk-btn-primary">
+            {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
+            Create account
           </button>
         </div>
       </form>
@@ -371,36 +445,42 @@ function PermissionsDialog({
 
   return (
     <Dialog
-      title={`Permissions · ${row.full_name ?? row.email ?? "admin"}`}
+      title={`Permissions · ${row.full_name ?? row.email ?? "Admin"}`}
       description="Super Admin permissions are implicit and cannot be edited."
       onClose={onClose}
     >
-      <div className="space-y-3">
+      <div className="space-y-3.5">
         <PermissionPicker
           catalog={catalog}
           selected={selected}
           onToggle={(key) => setSelected((current) => toggleKey(current, key))}
         />
-        <label className="grid gap-1 text-xs font-medium">
+        <label className="grid gap-1.5 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
           Reason (recorded in the audit log)
           <input
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             placeholder="Optional"
-            className="h-10 rounded-md border border-input bg-background px-3 text-sm font-normal"
+            className="zk-input"
           />
         </label>
-        {mutation.error && <p className="text-xs text-danger">{mutation.error.message}</p>}
-        <div className="flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-md border border-border px-3 py-2 text-xs font-semibold">
+        {mutation.error && (
+          <p className="rounded-[10px] px-3 py-2 text-[12.5px]" style={{ background: "var(--danger-bg)", color: "var(--danger)" }}>
+            {mutation.error.message}
+          </p>
+        )}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="zk-btn zk-btn-secondary">
             Cancel
           </button>
           <button
+            type="button"
             onClick={() => mutation.mutate()}
             disabled={mutation.isPending}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+            className="zk-btn zk-btn-primary"
           >
-            {mutation.isPending && <Loader2 className="size-3 animate-spin" />}Save permissions
+            {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
+            Save permissions
           </button>
         </div>
       </div>
@@ -424,22 +504,22 @@ function ConfirmAdminAction({
     kind === "suspend"
       ? {
           title: "Suspend this admin?",
-          body: "Their store access stops on the next request: the database treats a suspended profile as a member. You can reactivate them later.",
-          confirm: "Suspend",
-          tone: "bg-warning text-white",
+          body: "Their access stops on the next request: the database treats a suspended profile as a member. You can reactivate them later.",
+          confirm: "Suspend admin",
+          btnClass: "zk-btn-destructive",
         }
       : kind === "reactivate"
         ? {
             title: "Reactivate this admin?",
             body: "Their saved permissions are restored immediately.",
             confirm: "Reactivate",
-            tone: "bg-primary text-primary-foreground",
+            btnClass: "zk-btn-primary",
           }
         : {
             title: "Remove admin rights?",
             body: "Their role drops to member and their module permissions are deleted. The person and their history stay intact.",
             confirm: "Remove admin",
-            tone: "bg-danger text-white",
+            btnClass: "zk-btn-destructive",
           };
 
   const mutation = useMutation({
@@ -455,32 +535,45 @@ function ConfirmAdminAction({
 
   return (
     <Dialog title={copy.title} description={copy.body} onClose={onClose}>
-      <div className="space-y-3">
-        <p className="rounded-md bg-muted/60 px-3 py-2 text-[11px]">
-          <span className="font-semibold">{row.full_name ?? row.email ?? "Admin"}</span>
-          <span className="block text-muted-foreground">{row.email ?? "No email on file"}</span>
-        </p>
+      <div className="space-y-3.5">
+        <div
+          className="rounded-[10px] px-3.5 py-2.5 text-[12.5px]"
+          style={{ background: "var(--surface-muted)", border: "1px solid var(--border)" }}
+        >
+          <span className="font-semibold" style={{ color: "var(--ink-900)" }}>
+            {row.full_name ?? row.email ?? "Admin"}
+          </span>
+          <span className="block text-[12px]" style={{ color: "var(--ink-500)" }}>
+            {row.email ?? "No email on file"}
+          </span>
+        </div>
         {kind !== "reactivate" && (
-          <label className="grid gap-1 text-xs font-medium">
+          <label className="grid gap-1.5 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
             {kind === "suspend" ? "Reason (required)" : "Reason (recorded in the audit log)"}
             <textarea
               value={reason}
               onChange={(event) => setReason(event.target.value)}
-              className="min-h-16 rounded-md border border-input bg-background p-2 text-sm font-normal"
+              className="zk-textarea"
+              placeholder="Enter reason for audit log"
             />
           </label>
         )}
-        {mutation.error && <p className="text-xs text-danger">{mutation.error.message}</p>}
+        {mutation.error && (
+          <p className="rounded-[10px] px-3 py-2 text-[12.5px]" style={{ background: "var(--danger-bg)", color: "var(--danger)" }}>
+            {mutation.error.message}
+          </p>
+        )}
         <div className="flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-md border border-border px-3 py-2 text-xs font-semibold">
+          <button type="button" onClick={onClose} className="zk-btn zk-btn-secondary">
             Cancel
           </button>
           <button
+            type="button"
             onClick={() => mutation.mutate()}
             disabled={mutation.isPending || (kind === "suspend" && reason.trim().length === 0)}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold disabled:opacity-60 ${copy.tone}`}
+            className={`zk-btn ${copy.btnClass}`}
           >
-            {mutation.isPending && <Loader2 className="size-3 animate-spin" />}
+            {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
             {copy.confirm}
           </button>
         </div>
@@ -512,7 +605,7 @@ function PromoteMemberDialog({
     onSuccess: (_data, row) => {
       void queryClient.invalidateQueries({ queryKey: ["admin"] });
       onDone(
-        `${row.full_name ?? row.email ?? "Member"} is now an admin with the default permission set. Adjust it with “Permissions”.`,
+        `${row.full_name ?? row.email ?? "Member"} is now an admin with the default permission set.`,
       );
     },
   });
@@ -520,37 +613,55 @@ function PromoteMemberDialog({
   return (
     <Dialog
       title="Promote a member"
-      description="Promotion grants the default admin permission set. Edit it afterwards to scope the person to the modules they need."
+      description="Promotion grants the default admin permission set. Edit permissions afterwards to scope module access."
       onClose={onClose}
     >
       <div className="space-y-3">
-        <label className="flex h-9 items-center gap-2 rounded-md border border-input bg-background px-3 text-xs">
-          <Search className="size-3.5 text-muted-foreground" />
+        <div className="relative">
+          <Search
+            size={15}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+            style={{ color: "var(--ink-400)" }}
+          />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search members by name or email"
-            className="w-full bg-transparent outline-none"
+            className="zk-input pl-9"
           />
-        </label>
-        <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
+        </div>
+        <div
+          className="zk-scroll max-h-64 overflow-y-auto rounded-[12px]"
+          style={{ border: "1px solid var(--border)" }}
+        >
           {candidates.isLoading ? (
-            <p className="px-3 py-6 text-center text-[11px] text-muted-foreground">Loading members…</p>
+            <p className="px-3 py-6 text-center text-[12.5px]" style={{ color: "var(--ink-500)" }}>
+              Loading members…
+            </p>
           ) : (candidates.data ?? []).length === 0 ? (
-            <p className="px-3 py-6 text-center text-[11px] text-muted-foreground">
+            <p className="px-3 py-6 text-center text-[12.5px]" style={{ color: "var(--ink-500)" }}>
               No member accounts match. Use “Add admin” to create a new account.
             </p>
           ) : (
             (candidates.data ?? []).map((row) => (
-              <div key={row.user_id} className="flex items-center justify-between gap-2 border-b border-border/70 px-3 py-2 last:border-0">
+              <div
+                key={row.user_id}
+                className="flex items-center justify-between gap-2 px-3.5 py-2.5"
+                style={{ borderBottom: "1px solid var(--divider)" }}
+              >
                 <span className="min-w-0">
-                  <span className="block truncate text-[11px] font-semibold">{row.full_name ?? "Unnamed member"}</span>
-                  <span className="block truncate text-[10px] text-muted-foreground">{row.email ?? "No email on file"}</span>
+                  <span className="block truncate text-[13px] font-semibold" style={{ color: "var(--ink-900)" }}>
+                    {row.full_name ?? "Unnamed member"}
+                  </span>
+                  <span className="block truncate text-[12px]" style={{ color: "var(--ink-500)" }}>
+                    {row.email ?? "No email on file"}
+                  </span>
                 </span>
                 <button
+                  type="button"
                   onClick={() => mutation.mutate(row)}
                   disabled={mutation.isPending}
-                  className="shrink-0 rounded-md border border-border px-2.5 py-1.5 text-[10px] font-semibold text-brand-teal disabled:opacity-50"
+                  className="zk-btn zk-btn-secondary zk-btn-sm"
                 >
                   Make admin
                 </button>
@@ -558,10 +669,18 @@ function PromoteMemberDialog({
             ))
           )}
         </div>
-        {candidates.error && <p className="text-xs text-danger">{candidates.error.message}</p>}
-        {mutation.error && <p className="text-xs text-danger">{mutation.error.message}</p>}
+        {candidates.error && (
+          <p className="text-[12.5px]" style={{ color: "var(--danger)" }}>
+            {candidates.error.message}
+          </p>
+        )}
+        {mutation.error && (
+          <p className="text-[12.5px]" style={{ color: "var(--danger)" }}>
+            {mutation.error.message}
+          </p>
+        )}
         <div className="flex justify-end">
-          <button onClick={onClose} className="rounded-md border border-border px-3 py-2 text-xs font-semibold">
+          <button type="button" onClick={onClose} className="zk-btn zk-btn-secondary">
             Done
           </button>
         </div>
@@ -584,27 +703,31 @@ function AdminsTable({
   onConfirm: (row: AdminRow, kind: "suspend" | "reactivate" | "remove") => void;
 }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[900px] text-left">
+    <div className="zk-scroll overflow-x-auto">
+      <table className="zk-table min-w-[920px]">
         <thead>
-          <tr className="border-b border-border bg-muted/40 text-[9px] uppercase tracking-wide text-muted-foreground">
-            <th className="px-4 py-3">Admin</th>
-            <th className="px-4 py-3">Role</th>
-            <th className="px-4 py-3">Status</th>
-            <th className="px-4 py-3">Module access</th>
-            <th className="px-4 py-3">Last sign-in</th>
-            <th className="px-4 py-3">Created</th>
-            <th className="px-4 py-3" />
+          <tr>
+            <th>Admin</th>
+            <th>Role</th>
+            <th>Status</th>
+            <th>Permissions</th>
+            <th>Last sign-in</th>
+            <th>Created</th>
+            <th className="text-right">Actions</th>
           </tr>
         </thead>
         <tbody>
           {loading ? (
-            <tr>
-              <td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">Loading admins…</td>
-            </tr>
+            Array.from({ length: 4 }).map((_, idx) => (
+              <tr key={idx}>
+                <td colSpan={7}>
+                  <div className="zk-skeleton h-7 w-full" />
+                </td>
+              </tr>
+            ))
           ) : rows.length === 0 ? (
             <tr>
-              <td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">
+              <td colSpan={7} className="py-12 text-center text-[13px]" style={{ color: "var(--ink-500)" }}>
                 No admins match this view. Use “Add admin” to create the first one.
               </td>
             </tr>
@@ -612,32 +735,100 @@ function AdminsTable({
             rows.map((row) => {
               const isSelf = row.user_id === currentUserId;
               const isSuper = row.role === "super_admin";
+              const initials = (row.full_name ?? row.email ?? "AD")
+                .split(" ")
+                .map((p) => p[0])
+                .filter(Boolean)
+                .slice(0, 2)
+                .join("")
+                .toUpperCase();
+
               return (
-                <tr key={row.user_id} className="border-b border-border/70 last:border-0">
-                  <td className="px-4 py-3">
-                    <span className="text-[11px] font-semibold">
-                      {row.full_name ?? "Unnamed admin"}
-                      {isSelf && <span className="ml-1.5 rounded bg-brand-cyan/10 px-1.5 py-0.5 text-[8px] font-bold uppercase text-brand-teal">You</span>}
-                    </span>
-                    <span className="mt-0.5 block text-[10px] text-muted-foreground">{row.email ?? "No email on file"}</span>
+                <tr key={row.user_id}>
+                  <td>
+                    <div className="flex items-center gap-3">
+                      <span
+                        className="flex size-9 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
+                        style={{ background: "var(--brand-100)", color: "var(--brand-800)" }}
+                      >
+                        {initials}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 font-semibold" style={{ color: "var(--ink-900)" }}>
+                          <span className="truncate">{row.full_name ?? "Unnamed admin"}</span>
+                          {isSelf && (
+                            <span className="zk-pill zk-pill-brand" style={{ padding: "1px 7px", fontSize: 10 }}>
+                              You
+                            </span>
+                          )}
+                        </div>
+                        <span className="block truncate text-[12px]" style={{ color: "var(--ink-500)" }}>
+                          {row.email ?? "No email on file"}
+                        </span>
+                      </div>
+                    </div>
                   </td>
-                  <td className="px-4 py-3 text-[10px] capitalize">{row.role.replaceAll("_", " ")}</td>
-                  <td className="px-4 py-3"><StatusBadge status={row.status} /></td>
-                  <td className="px-4 py-3">{isSuper ? <span className="text-[10px] font-medium text-brand-teal">All modules</span> : <PermissionChips permissions={row.permissions} />}</td>
-                  <td className="px-4 py-3 text-[10px] text-muted-foreground">{row.last_sign_in_at ? formatDate(row.last_sign_in_at) : "Never"}</td>
-                  <td className="px-4 py-3 text-[10px] text-muted-foreground">{formatDate(row.created_at)}</td>
-                  <td className="px-4 py-3">
+                  <td>
+                    <RoleChip role={row.role} />
+                  </td>
+                  <td>
+                    <StatusPill status={row.status} />
+                  </td>
+                  <td>
                     {isSuper ? (
-                      <span className="text-[9px] text-muted-foreground">Protected</span>
+                      <span className="text-[12px] font-semibold" style={{ color: "var(--brand-700)" }}>
+                        All modules
+                      </span>
+                    ) : (
+                      <PermissionChips permissions={row.permissions} />
+                    )}
+                  </td>
+                  <td style={{ color: "var(--ink-500)" }}>
+                    {row.last_sign_in_at ? formatDate(row.last_sign_in_at) : "Never"}
+                  </td>
+                  <td style={{ color: "var(--ink-500)" }}>{formatDate(row.created_at)}</td>
+                  <td className="text-right">
+                    {isSuper ? (
+                      <span className="text-[11.5px]" style={{ color: "var(--ink-400)" }}>
+                        Protected
+                      </span>
                     ) : (
                       <div className="flex flex-wrap justify-end gap-2">
-                        <button onClick={() => onEdit(row)} className="text-[10px] font-semibold text-brand-teal hover:underline">Permissions</button>
+                        <button
+                          type="button"
+                          onClick={() => onEdit(row)}
+                          className="zk-btn zk-btn-ghost zk-btn-sm"
+                          style={{ height: 30, fontSize: 12, color: "var(--brand-700)" }}
+                        >
+                          Permissions
+                        </button>
                         {row.status === "suspended" ? (
-                          <button onClick={() => onConfirm(row, "reactivate")} className="text-[10px] font-semibold text-success hover:underline">Reactivate</button>
+                          <button
+                            type="button"
+                            onClick={() => onConfirm(row, "reactivate")}
+                            className="zk-btn zk-btn-ghost zk-btn-sm"
+                            style={{ height: 30, fontSize: 12, color: "var(--success)" }}
+                          >
+                            Reactivate
+                          </button>
                         ) : (
-                          <button onClick={() => onConfirm(row, "suspend")} className="text-[10px] font-semibold text-warning hover:underline">Suspend</button>
+                          <button
+                            type="button"
+                            onClick={() => onConfirm(row, "suspend")}
+                            className="zk-btn zk-btn-ghost zk-btn-sm"
+                            style={{ height: 30, fontSize: 12, color: "var(--warning)" }}
+                          >
+                            Suspend
+                          </button>
                         )}
-                        <button onClick={() => onConfirm(row, "remove")} className="text-[10px] font-semibold text-danger hover:underline">Remove</button>
+                        <button
+                          type="button"
+                          onClick={() => onConfirm(row, "remove")}
+                          className="zk-btn zk-btn-ghost zk-btn-sm"
+                          style={{ height: 30, fontSize: 12, color: "var(--danger)" }}
+                        >
+                          Remove
+                        </button>
                       </div>
                     )}
                   </td>
@@ -653,23 +844,38 @@ function AdminsTable({
 
 function Pagination({ page, count, onPage }: { page: number; count: number; onPage: (page: number) => void }) {
   return (
-    <div className="flex items-center justify-between border-t border-border px-4 py-2.5 text-[10px] text-muted-foreground">
-      <span>{count ? `${page * ADMIN_PAGE_SIZE + 1}–${Math.min((page + 1) * ADMIN_PAGE_SIZE, count)} of ${count}` : "0 admins"}</span>
-      <span className="flex gap-1">
-        <button disabled={page === 0} onClick={() => onPage(page - 1)} className="rounded border border-border p-1 disabled:opacity-40"><ChevronLeft className="size-3" /></button>
-        <button disabled={(page + 1) * ADMIN_PAGE_SIZE >= count} onClick={() => onPage(page + 1)} className="rounded border border-border p-1 disabled:opacity-40"><ChevronRight className="size-3" /></button>
+    <div
+      className="flex items-center justify-between px-4 py-3 text-[12px]"
+      style={{ borderTop: "1px solid var(--divider)", color: "var(--ink-500)" }}
+    >
+      <span>
+        {count
+          ? `${page * ADMIN_PAGE_SIZE + 1}–${Math.min((page + 1) * ADMIN_PAGE_SIZE, count)} of ${count}`
+          : "0 admins"}
+      </span>
+      <span className="flex gap-1.5">
+        <button
+          type="button"
+          disabled={page === 0}
+          onClick={() => onPage(page - 1)}
+          className="zk-icon-btn"
+          style={{ width: 32, height: 32 }}
+          aria-label="Previous page"
+        >
+          <ChevronLeft size={14} />
+        </button>
+        <button
+          type="button"
+          disabled={(page + 1) * ADMIN_PAGE_SIZE >= count}
+          onClick={() => onPage(page + 1)}
+          className="zk-icon-btn"
+          style={{ width: 32, height: 32 }}
+          aria-label="Next page"
+        >
+          <ChevronRight size={14} />
+        </button>
       </span>
     </div>
-  );
-}
-
-function StatCard({ label, value, note }: { label: string; value: number; note: string }) {
-  return (
-    <article className="rounded-xl border border-border/80 bg-card p-3.5 shadow-sm">
-      <p className="text-[10px] font-medium text-muted-foreground">{label}</p>
-      <p className="mt-2 font-heading text-xl font-bold tracking-tight tabular-nums">{value}</p>
-      <p className="mt-1 text-[9px] text-muted-foreground">{note}</p>
-    </article>
   );
 }
 
@@ -685,39 +891,32 @@ function AdminsHeader({
   disabled: boolean;
 }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <p className="mb-1 text-[9px] font-semibold uppercase tracking-[0.15em] text-brand-teal">Live Super Admin</p>
-        <h1 className="font-heading text-[26px] font-extrabold tracking-tight">Admins</h1>
-        <p className="mt-1 max-w-2xl text-[11px] text-muted-foreground">
-          Create admin accounts, scope them to the modules they need, and suspend access without deleting anyone.
-          Every action is enforced in Postgres and written to the audit log.
-        </p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button
-          onClick={onRefresh}
-          disabled={disabled}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs font-semibold disabled:opacity-50"
-        >
-          <RefreshCw className="size-3.5" /> Refresh
-        </button>
-        <button
-          onClick={onPromote}
-          disabled={disabled}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs font-semibold disabled:opacity-50"
-        >
-          <UserPlus className="size-3.5" /> Promote member
-        </button>
-        <button
-          onClick={onAdd}
-          disabled={disabled}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
-        >
-          <Plus className="size-3.5" /> Add admin
-        </button>
-      </div>
-    </header>
+    <PageHeader
+      eyebrow="People & Access"
+      title="Admins"
+      subtitle="Create admin accounts, scope module permissions, and manage access with full audit logging."
+      badge={
+        isSupabaseConfigured ? (
+          <span className="zk-pill zk-pill-success">
+            <span className="size-1.5 rounded-full" style={{ background: "currentColor" }} />
+            Live
+          </span>
+        ) : undefined
+      }
+      actions={
+        <>
+          <button type="button" onClick={onRefresh} disabled={disabled} className="zk-btn zk-btn-secondary zk-btn-sm">
+            <RefreshCw size={14} /> Refresh
+          </button>
+          <button type="button" onClick={onPromote} disabled={disabled} className="zk-btn zk-btn-secondary zk-btn-sm">
+            <UserPlus size={14} /> Promote member
+          </button>
+          <button type="button" onClick={onAdd} disabled={disabled} className="zk-btn zk-btn-primary zk-btn-sm">
+            <Plus size={14} /> Add admin
+          </button>
+        </>
+      }
+    />
   );
 }
 
@@ -731,7 +930,10 @@ export function AdminsPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [editing, setEditing] = useState<AdminRow | null>(null);
-  const [confirming, setConfirming] = useState<{ row: AdminRow; kind: "suspend" | "reactivate" | "remove" } | null>(null);
+  const [confirming, setConfirming] = useState<{
+    row: AdminRow;
+    kind: "suspend" | "reactivate" | "remove";
+  } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const stats = useQuery({
@@ -764,11 +966,9 @@ export function AdminsPage() {
     void queryClient.invalidateQueries({ queryKey: ["admin"] });
   };
 
-  // No Supabase: never render zeroed cards or an empty roster that could be
-  // mistaken for real data. The header plus the demo banner is the whole page.
   if (!isSupabaseConfigured) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-5">
         <AdminsHeader onRefresh={() => undefined} onAdd={() => undefined} onPromote={() => undefined} disabled />
         <LiveState scope="admins" demo />
       </div>
@@ -778,7 +978,7 @@ export function AdminsPage() {
   const permissionDenied = stats.error instanceof FinanceError && stats.error.kind === "permission";
   if (permissionDenied) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-5">
         <AdminsHeader onRefresh={() => undefined} onAdd={() => undefined} onPromote={() => undefined} disabled />
         <LiveState
           error={new FinanceError("Only a Super Admin can open the Admins page.", { kind: "permission" })}
@@ -791,8 +991,13 @@ export function AdminsPage() {
   const loadError = stats.error ?? list.error;
   if (loadError) {
     return (
-      <div className="space-y-4">
-        <AdminsHeader onRefresh={refreshAll} onAdd={() => setAddOpen(true)} onPromote={() => setPromoteOpen(true)} disabled={false} />
+      <div className="space-y-5">
+        <AdminsHeader
+          onRefresh={refreshAll}
+          onAdd={() => setAddOpen(true)}
+          onPromote={() => setPromoteOpen(true)}
+          disabled={false}
+        />
         <LiveState
           error={loadError}
           scope="admins"
@@ -806,7 +1011,7 @@ export function AdminsPage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <AdminsHeader
         onRefresh={refreshAll}
         onAdd={() => setAddOpen(true)}
@@ -814,24 +1019,54 @@ export function AdminsPage() {
         disabled={false}
       />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Admins" value={stats.data?.total_admins ?? 0} note="Admin and reviewer accounts" />
-        <StatCard label="Active" value={stats.data?.active_admins ?? 0} note="Can sign in today" />
-        <StatCard label="Suspended" value={stats.data?.suspended_admins ?? 0} note="Access blocked in the database" />
-        <StatCard label="Super admins" value={stats.data?.super_admins ?? 0} note="Implicit full access" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Total Admins"
+          value={String(stats.data?.total_admins ?? 0)}
+          icon={Users}
+          comparisonText="Admin and reviewer accounts"
+        />
+        <StatCard
+          label="Active"
+          value={String(stats.data?.active_admins ?? 0)}
+          icon={UserCheck}
+          comparisonText="Can sign in today"
+        />
+        <StatCard
+          label="Suspended"
+          value={String(stats.data?.suspended_admins ?? 0)}
+          icon={UserX}
+          comparisonText="Access blocked in database"
+        />
+        <StatCard
+          label="Super Admins"
+          value={String(stats.data?.super_admins ?? 0)}
+          icon={ShieldCheck}
+          comparisonText="Implicit full access"
+        />
       </div>
 
       {notice && (
-        <p className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/5 px-3 py-2 text-[11px] text-success">
-          <Check className="size-3.5" /> {notice}
+        <p
+          className="flex items-center gap-2 rounded-[12px] px-4 py-2.5 text-[12.5px] font-medium"
+          style={{ background: "var(--success-bg)", color: "var(--success)" }}
+        >
+          <Check size={15} /> {notice}
         </p>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.32fr)]">
-        <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
-          <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-            <label className="flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-md border border-input bg-background px-3 text-xs">
-              <Search className="size-3.5 text-muted-foreground" />
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,0.34fr)]">
+        <section className="zk-card overflow-hidden p-0">
+          <div
+            className="flex flex-wrap items-center gap-3 p-4"
+            style={{ borderBottom: "1px solid var(--divider)" }}
+          >
+            <div className="relative min-w-[220px] flex-1">
+              <Search
+                size={15}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+                style={{ color: "var(--ink-400)" }}
+              />
               <input
                 value={search}
                 onChange={(event) => {
@@ -839,19 +1074,21 @@ export function AdminsPage() {
                   setSearch(event.target.value);
                 }}
                 placeholder="Search name or email"
-                className="w-full bg-transparent outline-none"
+                className="zk-input pl-9"
               />
-            </label>
+            </div>
             <select
               value={status}
               onChange={(event) => {
                 setPage(0);
                 setStatus(event.target.value);
               }}
-              className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+              className="zk-select w-auto min-w-[160px]"
             >
               {STATUS_FILTERS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
               ))}
             </select>
           </div>
@@ -865,21 +1102,29 @@ export function AdminsPage() {
           <Pagination page={page} count={list.data?.count ?? 0} onPage={setPage} />
         </section>
 
-        <section className="rounded-xl border border-border/80 bg-card p-4 shadow-sm">
-          <h2 className="flex items-center gap-1.5 font-heading text-sm font-bold">
-            <ShieldCheck className="size-4 text-brand-teal" /> Recent admin activity
+        <section className="zk-card">
+          <h2 className="flex items-center gap-2 text-[16px] font-semibold" style={{ color: "var(--ink-900)" }}>
+            <ShieldCheck size={17} style={{ color: "var(--brand-700)" }} /> Recent admin activity
           </h2>
-          <p className="mt-1 text-[10px] text-muted-foreground">Audit rows written by the admin RPCs.</p>
-          <ul className="mt-3 space-y-2">
+          <p className="mt-0.5 text-[12px]" style={{ color: "var(--ink-500)" }}>
+            Audit rows written by the admin RPCs.
+          </p>
+          <ul className="mt-4 space-y-3">
             {(activity.data ?? []).length === 0 ? (
-              <li className="text-[10px] text-muted-foreground">
+              <li className="text-[12.5px]" style={{ color: "var(--ink-500)" }}>
                 {activity.isLoading ? "Loading…" : "No admin actions recorded yet."}
               </li>
             ) : (
               (activity.data ?? []).map((row) => (
-                <li key={row.id} className="border-b border-border/60 pb-2 text-[10px] last:border-0">
-                  <span className="font-semibold">{row.action.replaceAll(".", " · ")}</span>
-                  <span className="block text-muted-foreground">
+                <li
+                  key={row.id}
+                  className="pb-2.5 text-[12.5px] last:border-0 last:pb-0"
+                  style={{ borderBottom: "1px solid var(--divider)" }}
+                >
+                  <span className="font-semibold" style={{ color: "var(--ink-900)" }}>
+                    {row.action.replaceAll(".", " · ")}
+                  </span>
+                  <span className="mt-0.5 block text-[11.5px]" style={{ color: "var(--ink-500)" }}>
                     {row.actor_name ?? "System"} · {formatDate(row.created_at)}
                   </span>
                 </li>
@@ -893,9 +1138,7 @@ export function AdminsPage() {
         <AddAdminDialog
           catalog={catalog.data}
           onClose={() => setAddOpen(false)}
-          onDone={(message) => {
-            setNotice(message);
-          }}
+          onDone={(message) => setNotice(message)}
         />
       )}
       {promoteOpen && (

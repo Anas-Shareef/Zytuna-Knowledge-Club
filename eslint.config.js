@@ -36,5 +36,22 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": "off",
     },
   },
+  {
+    files: ["src/components/**/*.{ts,tsx}", "src/routes/**/*.{ts,tsx}"],
+    ignores: ["src/components/ui/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "Literal[value=/^#[0-9a-fA-F]{3,8}$/]",
+          message: "Use CSS design tokens from src/styles/tokens.css instead of raw hex colors.",
+        },
+        {
+          selector: "TemplateElement[value.raw=/#[0-9a-fA-F]{3,8}/]",
+          message: "Use CSS design tokens from src/styles/tokens.css instead of raw hex colors.",
+        },
+      ],
+    },
+  },
   eslintPluginPrettier,
 );

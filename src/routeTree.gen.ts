@@ -10,19 +10,35 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AcceptInviteRouteImport } from './routes/accept-invite'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as MemberRouteImport } from './routes/member'
+import { Route as PendingApprovalRouteImport } from './routes/pending-approval'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SignupRouteImport } from './routes/signup'
+import { Route as StyleGuideRouteImport } from './routes/style-guide'
 import { Route as SuperAdminRouteImport } from './routes/super-admin'
+import { Route as SuspendedRouteImport } from './routes/suspended'
+import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminModuleRouteImport } from './routes/admin/$module'
 import { Route as MemberIndexRouteImport } from './routes/member/index'
 import { Route as MemberModuleRouteImport } from './routes/member/$module'
 import { Route as SuperAdminIndexRouteImport } from './routes/super-admin/index'
 import { Route as SuperAdminModuleRouteImport } from './routes/super-admin/$module'
+import { Route as SuperadminIndexRouteImport } from './routes/superadmin/index'
+import { Route as SuperadminModuleRouteImport } from './routes/superadmin/$module'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AcceptInviteRoute = AcceptInviteRouteImport.update({
+  id: '/accept-invite',
+  path: '/accept-invite',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminRoute = AdminRouteImport.update({
@@ -30,14 +46,54 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MemberRoute = MemberRouteImport.update({
   id: '/member',
   path: '/member',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PendingApprovalRoute = PendingApprovalRouteImport.update({
+  id: '/pending-approval',
+  path: '/pending-approval',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignupRoute = SignupRouteImport.update({
+  id: '/signup',
+  path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StyleGuideRoute = StyleGuideRouteImport.update({
+  id: '/style-guide',
+  path: '/style-guide',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SuperAdminRoute = SuperAdminRouteImport.update({
   id: '/super-admin',
   path: '/super-admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SuspendedRoute = SuspendedRouteImport.update({
+  id: '/suspended',
+  path: '/suspended',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerifyEmailRoute = VerifyEmailRouteImport.update({
+  id: '/verify-email',
+  path: '/verify-email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -70,82 +126,169 @@ const SuperAdminModuleRoute = SuperAdminModuleRouteImport.update({
   path: '/$module',
   getParentRoute: () => SuperAdminRoute,
 } as any)
+const SuperadminIndexRoute = SuperadminIndexRouteImport.update({
+  id: '/superadmin/',
+  path: '/superadmin/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SuperadminModuleRoute = SuperadminModuleRouteImport.update({
+  id: '/superadmin/$module',
+  path: '/superadmin/$module',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/accept-invite': typeof AcceptInviteRoute
   '/admin': typeof AdminRouteWithChildren
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/login': typeof LoginRoute
   '/member': typeof MemberRouteWithChildren
+  '/pending-approval': typeof PendingApprovalRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/signup': typeof SignupRoute
+  '/style-guide': typeof StyleGuideRoute
   '/super-admin': typeof SuperAdminRouteWithChildren
+  '/suspended': typeof SuspendedRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/admin/$module': typeof AdminModuleRoute
   '/member/$module': typeof MemberModuleRoute
   '/super-admin/$module': typeof SuperAdminModuleRoute
+  '/superadmin/$module': typeof SuperadminModuleRoute
   '/admin/': typeof AdminIndexRoute
   '/member/': typeof MemberIndexRoute
   '/super-admin/': typeof SuperAdminIndexRoute
+  '/superadmin/': typeof SuperadminIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/accept-invite': typeof AcceptInviteRoute
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/login': typeof LoginRoute
+  '/pending-approval': typeof PendingApprovalRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/signup': typeof SignupRoute
+  '/style-guide': typeof StyleGuideRoute
+  '/suspended': typeof SuspendedRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/admin/$module': typeof AdminModuleRoute
   '/member/$module': typeof MemberModuleRoute
   '/super-admin/$module': typeof SuperAdminModuleRoute
+  '/superadmin/$module': typeof SuperadminModuleRoute
   '/admin': typeof AdminIndexRoute
   '/member': typeof MemberIndexRoute
   '/super-admin': typeof SuperAdminIndexRoute
+  '/superadmin': typeof SuperadminIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/accept-invite': typeof AcceptInviteRoute
   '/admin': typeof AdminRouteWithChildren
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/login': typeof LoginRoute
   '/member': typeof MemberRouteWithChildren
+  '/pending-approval': typeof PendingApprovalRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/signup': typeof SignupRoute
+  '/style-guide': typeof StyleGuideRoute
   '/super-admin': typeof SuperAdminRouteWithChildren
+  '/suspended': typeof SuspendedRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/admin/$module': typeof AdminModuleRoute
   '/member/$module': typeof MemberModuleRoute
   '/super-admin/$module': typeof SuperAdminModuleRoute
+  '/superadmin/$module': typeof SuperadminModuleRoute
   '/admin/': typeof AdminIndexRoute
   '/member/': typeof MemberIndexRoute
   '/super-admin/': typeof SuperAdminIndexRoute
+  '/superadmin/': typeof SuperadminIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/accept-invite'
     | '/admin'
+    | '/forgot-password'
+    | '/login'
     | '/member'
+    | '/pending-approval'
+    | '/reset-password'
+    | '/signup'
+    | '/style-guide'
     | '/super-admin'
+    | '/suspended'
+    | '/verify-email'
     | '/admin/$module'
     | '/member/$module'
     | '/super-admin/$module'
+    | '/superadmin/$module'
     | '/admin/'
     | '/member/'
     | '/super-admin/'
+    | '/superadmin/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/accept-invite'
+    | '/forgot-password'
+    | '/login'
+    | '/pending-approval'
+    | '/reset-password'
+    | '/signup'
+    | '/style-guide'
+    | '/suspended'
+    | '/verify-email'
     | '/admin/$module'
     | '/member/$module'
     | '/super-admin/$module'
+    | '/superadmin/$module'
     | '/admin'
     | '/member'
     | '/super-admin'
+    | '/superadmin'
   id:
     | '__root__'
     | '/'
+    | '/accept-invite'
     | '/admin'
+    | '/forgot-password'
+    | '/login'
     | '/member'
+    | '/pending-approval'
+    | '/reset-password'
+    | '/signup'
+    | '/style-guide'
     | '/super-admin'
+    | '/suspended'
+    | '/verify-email'
     | '/admin/$module'
     | '/member/$module'
     | '/super-admin/$module'
+    | '/superadmin/$module'
     | '/admin/'
     | '/member/'
     | '/super-admin/'
+    | '/superadmin/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AcceptInviteRoute: typeof AcceptInviteRoute
   AdminRoute: typeof AdminRouteWithChildren
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
+  LoginRoute: typeof LoginRoute
   MemberRoute: typeof MemberRouteWithChildren
+  PendingApprovalRoute: typeof PendingApprovalRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
+  SignupRoute: typeof SignupRoute
+  StyleGuideRoute: typeof StyleGuideRoute
   SuperAdminRoute: typeof SuperAdminRouteWithChildren
+  SuspendedRoute: typeof SuspendedRoute
+  VerifyEmailRoute: typeof VerifyEmailRoute
+  SuperadminModuleRoute: typeof SuperadminModuleRoute
+  SuperadminIndexRoute: typeof SuperadminIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -157,11 +300,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/accept-invite': {
+      id: '/accept-invite'
+      path: '/accept-invite'
+      fullPath: '/accept-invite'
+      preLoaderRoute: typeof AcceptInviteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin': {
       id: '/admin'
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/member': {
@@ -171,11 +335,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MemberRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pending-approval': {
+      id: '/pending-approval'
+      path: '/pending-approval'
+      fullPath: '/pending-approval'
+      preLoaderRoute: typeof PendingApprovalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/signup': {
+      id: '/signup'
+      path: '/signup'
+      fullPath: '/signup'
+      preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/style-guide': {
+      id: '/style-guide'
+      path: '/style-guide'
+      fullPath: '/style-guide'
+      preLoaderRoute: typeof StyleGuideRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/super-admin': {
       id: '/super-admin'
       path: '/super-admin'
       fullPath: '/super-admin'
       preLoaderRoute: typeof SuperAdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/suspended': {
+      id: '/suspended'
+      path: '/suspended'
+      fullPath: '/suspended'
+      preLoaderRoute: typeof SuspendedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify-email': {
+      id: '/verify-email'
+      path: '/verify-email'
+      fullPath: '/verify-email'
+      preLoaderRoute: typeof VerifyEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/': {
@@ -219,6 +425,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/super-admin/$module'
       preLoaderRoute: typeof SuperAdminModuleRouteImport
       parentRoute: typeof SuperAdminRoute
+    }
+    '/superadmin/': {
+      id: '/superadmin/'
+      path: '/superadmin'
+      fullPath: '/superadmin/'
+      preLoaderRoute: typeof SuperadminIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/superadmin/$module': {
+      id: '/superadmin/$module'
+      path: '/superadmin/$module'
+      fullPath: '/superadmin/$module'
+      preLoaderRoute: typeof SuperadminModuleRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -264,9 +484,20 @@ const SuperAdminRouteWithChildren = SuperAdminRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AcceptInviteRoute: AcceptInviteRoute,
   AdminRoute: AdminRouteWithChildren,
+  ForgotPasswordRoute: ForgotPasswordRoute,
+  LoginRoute: LoginRoute,
   MemberRoute: MemberRouteWithChildren,
+  PendingApprovalRoute: PendingApprovalRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
+  SignupRoute: SignupRoute,
+  StyleGuideRoute: StyleGuideRoute,
   SuperAdminRoute: SuperAdminRouteWithChildren,
+  SuspendedRoute: SuspendedRoute,
+  VerifyEmailRoute: VerifyEmailRoute,
+  SuperadminModuleRoute: SuperadminModuleRoute,
+  SuperadminIndexRoute: SuperadminIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

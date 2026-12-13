@@ -9,6 +9,7 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
+import { Toaster } from "sonner";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -86,14 +87,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       meta: [
         { charSet: "utf-8" },
         { name: "viewport", content: "width=device-width, initial-scale=1" },
-        { title: "Zythuna Finance — Calm, clear community finance" },
+        { title: "Zytuna — Knowledge Club Portal" },
         {
           name: "description",
           content:
-            "A clear view of community funds, approvals, and member balances.",
+            "Zytuna Knowledge Club — A calm, clear view of community funds, approvals, and member balances.",
         },
-        { name: "author", content: "Lovable" },
-        { property: "og:title", content: "Zythuna Finance" },
+        { name: "author", content: "Zytuna Knowledge Club" },
+        { property: "og:title", content: "Zytuna Knowledge Club" },
         {
           property: "og:description",
           content:
@@ -101,7 +102,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         },
         { property: "og:type", content: "website" },
         { name: "twitter:card", content: "summary_large_image" },
-        { name: "twitter:site", content: "@Lovable" },
       ],
       links: [
         {
@@ -116,7 +116,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         },
         {
           rel: "stylesheet",
-          href: "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap",
+          href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap",
         },
         { rel: "icon", href: "/favicon.png", type: "image/png" },
       ],
@@ -153,6 +153,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
+      <Toaster richColors position="top-right" />
     </QueryClientProvider>
   );
 }

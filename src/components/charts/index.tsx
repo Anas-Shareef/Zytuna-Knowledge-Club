@@ -700,9 +700,11 @@ export function EfficiencyGauge({
   const totalTicks = 28;
   const activeTicks = Math.round((clamped / 100) * totalTicks);
   const cx = 120;
-  const cy = 112;
+  const cy = 114;
   const rInner = 74;
   const rOuter = 94;
+  const startAngle = Math.PI * 0.92;
+  const sweepAngle = Math.PI * 1.16;
 
   return (
     <section
@@ -723,15 +725,19 @@ export function EfficiencyGauge({
         ) : null}
       </div>
 
-      <div className="relative mt-2 flex flex-col items-center justify-center">
+      <div className="relative mt-2 flex flex-col items-center justify-center pb-2">
         <svg
-          viewBox="0 0 240 132"
+          viewBox="0 0 240 136"
           className="h-auto w-full max-w-[240px]"
           role="img"
           aria-label={`${title} ${clamped}%`}
         >
           {Array.from({ length: totalTicks }).map((_, index) => {
-            const angle = Math.PI + (index / (totalTicks - 1)) * Math.PI;
+            const angle = startAngle + (index / (totalTicks - 1)) * sweepAngle;
+            const isActive = index < activeTicks;
+            const opacity = isActive
+              ? Math.max(0.45, 1 - (index / Math.max(1, activeTicks)) * 0.4)
+              : 1;
             return (
               <line
                 key={index}
@@ -739,9 +745,8 @@ export function EfficiencyGauge({
                 y1={(cy + Math.sin(angle) * rInner).toFixed(1)}
                 x2={(cx + Math.cos(angle) * rOuter).toFixed(1)}
                 y2={(cy + Math.sin(angle) * rOuter).toFixed(1)}
-                stroke={
-                  index < activeTicks ? "var(--success)" : "var(--divider)"
-                }
+                stroke={isActive ? "var(--success)" : "var(--border)"}
+                strokeOpacity={opacity}
                 strokeWidth="4.5"
                 strokeLinecap="round"
               />
@@ -749,9 +754,9 @@ export function EfficiencyGauge({
           })}
         </svg>
 
-        <div className="-mt-12 text-center">
+        <div className="-mt-14 text-center">
           <div
-            className="text-[28px] font-bold leading-none tabular-nums"
+            className="text-[30px] font-bold leading-none tabular-nums"
             style={{ color: "var(--ink-900)" }}
           >
             {clamped.toFixed(0)}%

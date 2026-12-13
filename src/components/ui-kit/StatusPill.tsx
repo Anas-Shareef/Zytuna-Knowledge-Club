@@ -36,6 +36,7 @@ const STATUS_TONES: Record<string, { tone: PillTone; icon: LucideIcon }> = {
   locked: { tone: "neutral", icon: Lock },
   frozen: { tone: "neutral", icon: Lock },
   closed: { tone: "neutral", icon: Lock },
+  inactive: { tone: "neutral", icon: Lock },
   info: { tone: "info", icon: Info },
   disbursed: { tone: "info", icon: Info },
 };
@@ -68,14 +69,21 @@ export function StatusPill({
       : titleCase(key));
 
   return (
-    <span className={`zk-pill zk-pill-${tone}`}>
+    <span
+      className={`zk-pill zk-pill-${tone}`}
+      style={
+        tone === "neutral" && key !== "locked" && key !== "frozen" && key !== "closed"
+          ? { border: "none" }
+          : undefined
+      }
+    >
       <Icon size={12} strokeWidth={2.2} aria-hidden="true" />
       <span>{text}</span>
     </span>
   );
 }
 
-/** Role chip: Super Admin, Admin or Member, each with its own tint. */
+/** Role chip: Super Admin, Admin, Coordinator (style-guide sample only) or Member. */
 export function RoleChip({ role }: { role: string }) {
   const normalized = (role || "member").toLowerCase();
   if (
@@ -103,6 +111,16 @@ export function RoleChip({ role }: { role: string }) {
         }}
       >
         Admin
+      </span>
+    );
+  }
+  if (normalized === "coordinator") {
+    return (
+      <span
+        className="zk-pill zk-pill-info uppercase tracking-wider"
+        style={{ fontSize: 11, fontWeight: 700 }}
+      >
+        Coordinator
       </span>
     );
   }

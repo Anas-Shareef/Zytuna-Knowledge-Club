@@ -1,0 +1,211 @@
+/*
+ * Calm Ledger · Teal — Single Source of Truth Design Tokens
+ * Exact brand, fund, surface, semantic, radius, typography, shadow, and motion tokens.
+ * Components must reference these CSS variables and never hard-code raw hex colors.
+ */
+
+:root {
+  /* Brand Scale (Teal) */
+  --brand-950: #063f47;
+  --brand-900: #07515d;
+  --brand-800: #075f6d;
+  --brand-700: #0e7382;
+  --brand-600: #218fa0;
+  --brand-500: #51bbce;
+  --brand-400: #72cbd8;
+  --brand-100: #e4f5f7;
+  --brand-50: #f3fafb;
+  --brand-hatch: #e8f6f8;
+
+  /* Fund Series */
+  --fund-repayments: #0e7382;
+  --fund-chit: #51bbce;
+  --fund-emergency: #e09f2d;
+  --fund-campaigns: #4b5bc4;
+
+  /* Legacy Fund Aliases */
+  --fund-wallet: var(--fund-repayments);
+  --fund-zythuna: var(--fund-campaigns);
+
+  /* Surfaces & Canvas */
+  --canvas: #eef3f6;
+  --app-bg: #f4f8fa;
+  --bg-canvas: #eef3f6;
+  --bg-card: #ffffff;
+  --bg-surface-muted: #f3fafb;
+  --surface: #ffffff;
+  --surface-muted: #f3fafb;
+  --border: #e3ecef;
+  --divider: #e8eff2;
+
+  /* Typography & Ink */
+  --text-strong: #0b2a30;
+  --text-secondary: #5b7378;
+  --text-muted: #5b7378;
+  --ink-900: #0b2a30;
+  --ink-700: #2d4c53;
+  --ink-500: #5b7378;
+  --ink-400: #7d9398;
+
+  /* Semantic Status */
+  --success: #1e7b4f;
+  --success-bg: rgba(30, 123, 79, 0.11);
+  --warning: #b7791f;
+  --warning-bg: rgba(183, 121, 31, 0.12);
+  --danger: #d64545;
+  --danger-bg: rgba(214, 69, 69, 0.11);
+  --info: #2b6cb0;
+  --info-bg: rgba(43, 108, 176, 0.11);
+
+  /* Radii */
+  --radius: 10px;
+  --radius-frame: 24px;
+  --radius-card: 16px;
+  --radius-control: 10px;
+  --radius-chip: 999px;
+
+  /* Shadows & Focus */
+  --shadow-card: 0 1px 2px rgba(6, 63, 71, 0.04), 0 8px 24px rgba(6, 63, 71, 0.05);
+  --shadow-lift: 0 2px 6px rgba(6, 63, 71, 0.06), 0 12px 28px rgba(6, 63, 71, 0.09);
+  --shadow-frame: 0 1px 2px rgba(6, 63, 71, 0.04), 0 16px 40px rgba(6, 63, 71, 0.07);
+  --focus: 0 0 0 3px rgba(33, 143, 160, 0.25);
+  --overlay: rgba(6, 63, 71, 0.42);
+  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --grad-hero: linear-gradient(155deg, var(--brand-950) 0%, var(--brand-900) 45%, var(--brand-700) 100%);
+
+  /* Motion */
+  --motion-hover: 150ms ease-out;
+  --motion-drawer: 250ms ease-out;
+
+  /* Shadcn / Tailwind Semantic Mappings */
+  --background: var(--bg-canvas);
+  --foreground: var(--text-strong);
+  --card: var(--bg-card);
+  --card-foreground: var(--text-strong);
+  --popover: var(--bg-card);
+  --popover-foreground: var(--text-strong);
+  --primary: var(--brand-700);
+  --primary-foreground: #ffffff;
+  --secondary: var(--brand-100);
+  --secondary-foreground: var(--brand-800);
+  --muted: var(--brand-50);
+  --muted-foreground: var(--text-muted);
+  --accent: var(--brand-100);
+  --accent-foreground: var(--brand-800);
+  --destructive: var(--danger);
+  --destructive-foreground: #ffffff;
+  --input: var(--border);
+  --ring: var(--brand-600);
+
+  /* Brand Aliases */
+  --brand-teal: var(--brand-700);
+  --brand-cyan: var(--brand-600);
+  --brand-aqua: var(--brand-500);
+  --brand-champagne: var(--fund-emergency);
+
+  /* Chart Series */
+  --chart-1: var(--brand-700);
+  --chart-2: var(--brand-500);
+  --chart-3: var(--fund-emergency);
+  --chart-4: var(--fund-campaigns);
+  --chart-5: var(--brand-400);
+
+  /* Sidebar */
+  --sidebar: var(--surface);
+  --sidebar-foreground: var(--text-strong);
+  --sidebar-primary: var(--brand-700);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--brand-100);
+  --sidebar-accent-foreground: var(--brand-800);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--brand-600);
+  --surface-soft: var(--bg-surface-muted);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Brand Scale tuned for high-contrast dark surfaces */
+  --brand-950: #042b31;
+  --brand-900: #063f47;
+  --brand-800: #72cbd8;
+  --brand-700: #218fa0;
+  --brand-600: #3aa5b5;
+  --brand-500: #51bbce;
+  --brand-400: #72cbd8;
+  --brand-100: rgba(81, 187, 206, 0.16);
+  --brand-50: rgba(81, 187, 206, 0.08);
+  --brand-hatch: rgba(81, 187, 206, 0.12);
+
+  /* Fund Series (brighter for dark contrast) */
+  --fund-repayments: #218fa0;
+  --fund-chit: #51bbce;
+  --fund-emergency: #eab349;
+  --fund-campaigns: #7685e0;
+
+  /* Dark Surfaces (PRD Section 4) */
+  --canvas: #071a1f;
+  --app-bg: #081e24;
+  --bg-canvas: #071a1f;
+  --bg-card: #0c2a31;
+  --bg-surface-muted: #10333c;
+  --surface: #0c2a31;
+  --surface-muted: #10333c;
+  --border: #17404a;
+  --divider: #153942;
+
+  /* Dark Typography (4.5:1+ contrast) */
+  --text-strong: #e6f3f5;
+  --text-secondary: #9bb8be;
+  --text-muted: #9bb8be;
+  --ink-900: #e6f3f5;
+  --ink-700: #c3dce1;
+  --ink-500: #9bb8be;
+  --ink-400: #6f9198;
+
+  /* Semantic Status on Dark */
+  --success: #4cd08e;
+  --success-bg: rgba(76, 208, 142, 0.15);
+  --warning: #f0b64d;
+  --warning-bg: rgba(240, 182, 77, 0.16);
+  --danger: #f07474;
+  --danger-bg: rgba(240, 116, 116, 0.16);
+  --info: #68a7eb;
+  --info-bg: rgba(104, 167, 235, 0.16);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.36), 0 8px 24px rgba(0, 0, 0, 0.28);
+  --shadow-lift: 0 2px 6px rgba(0, 0, 0, 0.44), 0 12px 28px rgba(0, 0, 0, 0.38);
+  --shadow-frame: 0 20px 60px rgba(0, 0, 0, 0.5);
+  --focus: 0 0 0 3px rgba(81, 187, 206, 0.3);
+  --overlay: rgba(4, 16, 20, 0.72);
+  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --grad-hero: linear-gradient(155deg, #063f47 0%, #07515d 50%, #0e7382 100%);
+
+  --background: var(--bg-canvas);
+  --foreground: var(--text-strong);
+  --card: var(--bg-card);
+  --card-foreground: var(--text-strong);
+  --popover: var(--bg-card);
+  --popover-foreground: var(--text-strong);
+  --primary: var(--brand-700);
+  --primary-foreground: #ffffff;
+  --secondary: var(--brand-100);
+  --secondary-foreground: var(--text-strong);
+  --muted: var(--bg-surface-muted);
+  --muted-foreground: var(--text-muted);
+  --accent: var(--brand-100);
+  --accent-foreground: var(--text-strong);
+  --destructive: var(--danger);
+  --destructive-foreground: #ffffff;
+  --input: var(--border);
+  --ring: var(--brand-600);
+  --sidebar: var(--surface);
+  --sidebar-foreground: var(--text-strong);
+  --sidebar-primary: var(--brand-700);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--brand-100);
+  --sidebar-accent-foreground: var(--text-strong);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--brand-600);
+  --surface-soft: var(--bg-surface-muted);
+}

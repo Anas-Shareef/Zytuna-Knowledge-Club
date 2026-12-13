@@ -8,7 +8,7 @@ export const Route = createFileRoute("/super-admin/$module")({
   head: ({ params }) => ({
     meta: [
       {
-        title: `Zythuna Finance — ${
+        title: `Zytuna — ${
           isLiveMoneyModule(params.module)
             ? liveModuleTitles[params.module]
             : (getPageSpec("super-admin", params.module)?.title ?? "Not found")

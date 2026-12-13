@@ -1,27 +1,19 @@
 /*
  * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
- * - Keep every @import in this top block, above @theme and the rest of the file. Install an
- *   npm package before @importing its CSS. Never @import a remote URL (web fonts, CDN CSS): the
- *   build resolves @import from the filesystem. Load those with a <link> in the head() of
- *   src/routes/__root.tsx and name the family in a --font-* token in @theme inline below.
+ * Keep every @import in this top block, above @theme and the rest of the file.
  */
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
+@import "./styles/tokens.css";
 
 @custom-variant dark (&:is(.dark *));
 
-/*
- * Design system definition (PRD v3.1).
- *
- * Official palette (PRD section 3.1 / 3.2 / 3.3) in oklch, plus the legacy shadcn
- * token names, which are aliased to the new tokens so existing utility classes
- * (bg-primary, text-muted-foreground, bg-brand-teal, ...) keep working.
- */
 @theme inline {
-  --font-heading: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-body: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Inter", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Inter", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -30,7 +22,7 @@
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
 
-  /* Legacy shadcn mappings (kept working). */
+  /* Semantic Tailwind mappings */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -65,16 +57,7 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  /* Legacy brand aliases -> the official teal/turquoise scale. */
-  --color-brand-teal: var(--brand-500);
-  --color-brand-cyan: var(--brand-600);
-  --color-brand-aqua: var(--brand-500);
-  --color-brand-champagne: var(--brand-600);
-  --color-success: var(--success);
-  --color-warning: var(--warning);
-  --color-danger: var(--danger);
-
-  /* Official palette (PRD section 3). */
+  /* Brand scale */
   --color-brand-50: var(--brand-50);
   --color-brand-100: var(--brand-100);
   --color-brand-400: var(--brand-400);
@@ -85,6 +68,14 @@
   --color-brand-900: var(--brand-900);
   --color-brand-950: var(--brand-950);
   --color-brand-hatch: var(--brand-hatch);
+
+  /* Legacy brand aliases */
+  --color-brand-teal: var(--brand-700);
+  --color-brand-cyan: var(--brand-600);
+  --color-brand-aqua: var(--brand-500);
+  --color-brand-champagne: var(--fund-emergency);
+
+  /* Surface & ink scale */
   --color-bg-canvas: var(--bg-canvas);
   --color-bg-card: var(--bg-card);
   --color-bg-surface-muted: var(--bg-surface-muted);
@@ -92,218 +83,31 @@
   --color-text-secondary: var(--text-secondary);
   --color-text-muted: var(--text-muted);
   --color-divider: var(--divider);
-  --color-info: var(--info);
-
-  /* "Calm Ledger, Teal Edition" additions. */
   --color-canvas: var(--canvas);
   --color-app-bg: var(--app-bg);
   --color-surface: var(--surface);
   --color-surface-muted: var(--surface-muted);
+
+  /* Status & funds */
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
   --color-success-bg: var(--success-bg);
   --color-warning-bg: var(--warning-bg);
   --color-danger-bg: var(--danger-bg);
   --color-info-bg: var(--info-bg);
-  --color-fund-wallet: var(--fund-wallet);
+  --color-fund-repayments: var(--fund-repayments);
   --color-fund-chit: var(--fund-chit);
   --color-fund-emergency: var(--fund-emergency);
+  --color-fund-campaigns: var(--fund-campaigns);
+  --color-fund-wallet: var(--fund-wallet);
   --color-fund-zythuna: var(--fund-zythuna);
 
-  /* Ink scale used by the "Calm Ledger" component recipes. */
   --color-ink-900: var(--ink-900);
   --color-ink-700: var(--ink-700);
   --color-ink-500: var(--ink-500);
   --color-ink-400: var(--ink-400);
-}
-
-:root {
-  --radius: 0.625rem;
-
-  /* Official brand palette (PRD v3.1 section 3.1). */
-  --brand-50: oklch(97.7892 2.4857 211.4);
-  --brand-100: oklch(95.3768 5.9379 209.1);
-  --brand-400: oklch(76.8274 27.5778 212.4);
-  --brand-500: oklch(70.6944 31.0324 217.1);
-  --brand-600: oklch(54.5590 29.3856 216.7);
-  --brand-700: oklch(44.1839 26.0653 217.3);
-  --brand-800: oklch(36.6182 23.0445 219.3);
-  --brand-900: oklch(31.1608 20.4613 219.2);
-  --brand-950: oklch(23.8310 16.9856 215.4);
-  --brand-hatch: oklch(96.3495 4.5986 212.2); /* brand-500 at 12% over white */
-
-  /* Neutral palette (PRD v3.1 section 3.2). */
-  --bg-canvas: oklch(96.7884 1.2432 255.7); /* #F4F6F8 */
-  --bg-card: oklch(100 0.0142 260); /* #FFFFFF */
-  --bg-surface-muted: oklch(98.1757 1.2396 255.7); /* #F8FAFC */
-  --text-strong: oklch(16.2664 8.8127 232.2); /* #182B32 */
-  --text-secondary: oklch(48.9786 8.1750 239.4); /* #667780 */
-  --text-muted: oklch(66.9196 5.7446 234.5); /* #98A5AB */
-  --border: oklch(93.1070 2.3303 241.3); /* #E7ECEF */
-  --divider: oklch(94.9748 1.4708 244.3); /* #EEF1F3 */
-
-  /* Semantic colors (PRD v3.1 section 3.3). */
-  --success: oklch(48.7944 41.9948 160.6); /* #16845B */
-  --danger: oklch(50.6690 65.1633 29.8); /* #D64545 */
-  --warning: oklch(55.9294 57.4755 72.7); /* #B7791F */
-  --info: oklch(50.0944 57.7156 284.1); /* #3975D7 */
-
-  /* Legacy aliases (existing utility names keep working). */
-  --background: var(--bg-canvas);
-  --foreground: var(--text-strong);
-  --card: var(--bg-card);
-  --card-foreground: var(--text-strong);
-  --popover: var(--bg-card);
-  --popover-foreground: var(--text-strong);
-  --primary: var(--brand-700);
-  --primary-foreground: #ffffff;
-  --secondary: var(--brand-100);
-  --secondary-foreground: var(--text-strong);
-  --muted: var(--bg-canvas);
-  --muted-foreground: var(--text-muted);
-  --accent: var(--brand-100);
-  --accent-foreground: var(--text-strong);
-  --destructive: var(--danger);
-  --destructive-foreground: #ffffff;
-  --input: var(--border);
-  --ring: var(--brand-600);
-
-  /* Legacy brand aliases point at the official teal/turquoise scale. */
-  --brand-teal: var(--brand-500);
-  --brand-cyan: var(--brand-600);
-  --brand-aqua: var(--brand-500);
-  --brand-champagne: var(--brand-600);
-
-  /* Chart series: solid brand for the main series, hatched brand for comparison. */
-  --chart-1: var(--brand-500);
-  --chart-2: var(--brand-hatch);
-  --chart-3: var(--success);
-  --chart-4: var(--warning);
-  --chart-5: var(--info);
-
-  --sidebar: var(--bg-card);
-  --sidebar-foreground: var(--text-strong);
-  --sidebar-primary: var(--brand-700);
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: var(--brand-100);
-  --sidebar-accent-foreground: var(--text-strong);
-  --sidebar-border: var(--border);
-  --sidebar-ring: var(--brand-600);
-  --surface-soft: var(--bg-surface-muted);
-
-  /* "Calm Ledger, Teal Edition" tokens (PRD section 5). */
-  --canvas: #e9eff2; /* outside the app frame */
-  --app-bg: #f4f7f9; /* inside the app frame */
-  --surface: #ffffff;
-  --surface-muted: #f8fafc;
-  --success-bg: #e6f5ee;
-  --warning-bg: #fdf3dc;
-  --danger-bg: #fce9e9;
-  --info-bg: #e8f0fc;
-  --fund-wallet: #0e7382;
-  --fund-chit: #51bbce;
-  --fund-emergency: #e0a030;
-  --fund-zythuna: #4a5fc1;
-  --radius-frame: 24px;
-  --radius-card: 16px;
-  --radius-control: 10px;
-  --shadow-card: 0 1px 2px rgba(15, 42, 49, 0.05), 0 4px 14px rgba(15, 42, 49, 0.04);
-  --shadow-lift: 0 2px 4px rgba(15, 42, 49, 0.06), 0 10px 28px rgba(15, 42, 49, 0.1);
-  --shadow-frame: 0 20px 60px rgba(15, 42, 49, 0.12);
-  --grad-hero: linear-gradient(155deg, var(--brand-950) 0%, var(--brand-700) 55%, var(--brand-500) 100%);
-  --focus: 0 0 0 3px rgba(14, 115, 130, 0.28);
-  --overlay: rgba(15, 42, 49, 0.45);
-  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --radius-chip: 999px;
-
-  /* Ink scale: aliases so the shared recipes read the same in every surface. */
-  --ink-900: var(--text-strong);
-  --ink-700: #34505a;
-  --ink-500: var(--text-secondary);
-  --ink-400: var(--text-muted);
-}
-
-.dark {
-  color-scheme: dark;
-  --bg-canvas: oklch(0.19 0.035 224);
-  --bg-card: oklch(0.24 0.045 224);
-  --bg-surface-muted: oklch(0.21 0.04 224);
-  --text-strong: oklch(0.96 0.017 224);
-  --text-secondary: oklch(0.8 0.03 224);
-  --text-muted: oklch(0.72 0.04 224);
-  --border: oklch(0.32 0.05 224);
-  --divider: oklch(0.3 0.045 224);
-  --brand-50: oklch(0.23 0.05 224);
-  --brand-100: oklch(0.27 0.06 224);
-  --brand-400: oklch(0.66 0.14 212);
-  --brand-500: oklch(0.72 0.15 217);
-  --brand-600: oklch(0.62 0.13 217);
-  --brand-700: oklch(0.55 0.12 217);
-  --brand-800: oklch(0.45 0.11 217);
-  --brand-900: oklch(0.36 0.1 217);
-  --brand-950: oklch(0.28 0.09 217);
-  --brand-hatch: oklch(0.25 0.06 217);
-  --success: oklch(0.68 0.16 150);
-  --danger: oklch(0.72 0.18 27);
-  --warning: oklch(0.79 0.14 58);
-  --info: oklch(0.66 0.14 265);
-  --background: var(--bg-canvas);
-  --foreground: var(--text-strong);
-  --card: var(--bg-card);
-  --card-foreground: var(--text-strong);
-  --popover: var(--bg-card);
-  --popover-foreground: var(--text-strong);
-  --primary: var(--brand-700);
-  --primary-foreground: #ffffff;
-  --secondary: var(--brand-100);
-  --secondary-foreground: var(--text-strong);
-  --muted: var(--bg-canvas);
-  --muted-foreground: var(--text-muted);
-  --accent: var(--brand-100);
-  --accent-foreground: var(--text-strong);
-  --destructive: var(--danger);
-  --destructive-foreground: #ffffff;
-  --input: var(--border);
-  --ring: var(--brand-600);
-  --brand-teal: var(--brand-500);
-  --brand-cyan: var(--brand-600);
-  --brand-aqua: var(--brand-500);
-  --brand-champagne: var(--brand-600);
-  --chart-1: var(--brand-500);
-  --chart-2: var(--brand-hatch);
-  --chart-3: var(--success);
-  --chart-4: var(--warning);
-  --chart-5: var(--info);
-  --sidebar: var(--bg-card);
-  --sidebar-foreground: var(--text-strong);
-  --sidebar-primary: var(--brand-700);
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: var(--brand-100);
-  --sidebar-accent-foreground: var(--text-strong);
-  --sidebar-border: var(--border);
-  --sidebar-ring: var(--brand-600);
-  --surface-soft: var(--bg-surface-muted);
-
-  /* Dark-mode "Calm Ledger" surfaces. */
-  --canvas: #071317;
-  --app-bg: #0b1b21;
-  --surface: oklch(0.24 0.045 224);
-  --surface-muted: oklch(0.21 0.04 224);
-  --success-bg: oklch(0.3 0.06 155);
-  --warning-bg: oklch(0.33 0.07 75);
-  --danger-bg: oklch(0.33 0.09 27);
-  --info-bg: oklch(0.32 0.08 265);
-  --fund-wallet: oklch(0.62 0.13 217);
-  --fund-chit: oklch(0.72 0.15 200);
-  --fund-emergency: oklch(0.78 0.14 70);
-  --fund-zythuna: oklch(0.66 0.14 285);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 14px rgba(0, 0, 0, 0.3);
-  --shadow-lift: 0 2px 4px rgba(0, 0, 0, 0.45), 0 10px 28px rgba(0, 0, 0, 0.4);
-  --shadow-frame: 0 20px 60px rgba(0, 0, 0, 0.5);
-  --overlay: rgba(4, 14, 18, 0.68);
-  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --ink-900: oklch(0.97 0.014 210);
-  --ink-700: #c2d4da;
-  --ink-500: #8ba5ae;
-  --ink-400: #607c86;
 }
 
 @layer base {
@@ -312,8 +116,8 @@
   }
 
   body {
-    background-color: var(--color-background);
-    color: var(--color-foreground);
+    background-color: var(--canvas);
+    color: var(--text-strong);
     font-family: var(--font-body);
     font-size: 14px;
     line-height: 22px;
@@ -327,20 +131,11 @@
   h3,
   h4 {
     font-family: var(--font-heading);
+    color: var(--ink-900);
   }
 }
 
-/* ═══════════════════════════════════════════════════════════════════════════
-   "CALM LEDGER, TEAL EDITION" — APP SHELL + COMPONENT RECIPES
-   Ported 1:1 from the Zytuna style guide so every surface shares one visual
-   language: rounded frame on a tinted canvas, in-flow sidebar, airy topbar,
-   token-driven cards, buttons, inputs, pills and skeletons.
-
-   Kept inside `@layer components` so Tailwind utilities (hidden, px-0,
-   grid-cols-*, ...) can still override a recipe per use site.
-   ═══════════════════════════════════════════════════════════════════════════ */
 @layer components {
-  /* Thin custom scrollbar (no native arrow buttons). */
   .zk-scroll {
     scrollbar-width: thin;
     scrollbar-color: var(--border) transparent;
@@ -365,17 +160,17 @@
     background: var(--ink-400);
   }
 
-  /* App shell: the sidebar is a grid child, never fixed over the content. */
+  /* App shell: 12px canvas gutter, 24px outer app frame */
   .zk-canvas {
     min-height: 100dvh;
     background: var(--canvas);
-    padding: 16px;
+    padding: 12px;
   }
 
   .zk-frame {
     display: grid;
-    grid-template-columns: 264px minmax(0, 1fr);
-    height: calc(100dvh - 32px);
+    grid-template-columns: 260px minmax(0, 1fr);
+    height: calc(100dvh - 24px);
     border-radius: var(--radius-frame);
     background: var(--app-bg);
     box-shadow: var(--shadow-frame);
@@ -385,7 +180,7 @@
   }
 
   .zk-frame.is-collapsed {
-    grid-template-columns: 76px minmax(0, 1fr);
+    grid-template-columns: 72px minmax(0, 1fr);
   }
 
   .zk-sidebar {
@@ -408,274 +203,341 @@
   }
 
   .zk-topbar {
-    height: 72px;
-    min-height: 72px;
+    height: 64px;
+    min-height: 64px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding: 0 28px;
+    padding: 0 24px;
     position: sticky;
     top: 0;
     z-index: 30;
   }
 
-.zk-content {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 24px 28px 36px;
-}
-
-.zk-content-inner {
-  max-width: 1440px;
-  margin: 0 auto;
-  width: 100%;
-}
-
-/* Sidebar navigation items. */
-.zk-nav-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  height: 40px;
-  padding: 0 12px;
-  border-radius: var(--radius-control);
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--ink-700);
-  text-decoration: none;
-  background: transparent;
-  border: 0;
-  width: 100%;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 150ms ease-out, color 150ms ease-out;
-}
-
-.zk-nav-item:hover {
-  background: var(--surface-muted);
-  color: var(--ink-900);
-}
-
-.zk-nav-item.is-active {
-  background: var(--brand-100);
-  color: var(--brand-800);
-  font-weight: 600;
-}
-
-.dark .zk-nav-item.is-active {
-  color: var(--brand-400);
-}
-
-.zk-nav-item.is-active::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 7px;
-  bottom: 7px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--brand-700);
-}
-
-.zk-nav-item:focus-visible,
-.zk-btn:focus-visible,
-.zk-icon-btn:focus-visible,
-.zk-input:focus-visible {
-  outline: none;
-  box-shadow: var(--focus);
-}
-
-/* Cards. */
-.zk-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card), var(--card-highlight);
-  padding: 20px;
-  transition: transform 180ms ease-out, box-shadow 180ms ease-out, border-color 180ms ease-out;
-}
-
-.zk-card-lift:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-lift), var(--card-highlight);
-}
-
-/* Buttons. */
-.zk-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 16px;
-  border-radius: var(--radius-control);
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-  border: 1px solid transparent;
-  transition: background-color 160ms ease-out, transform 120ms ease-out, box-shadow 160ms ease-out,
-    border-color 160ms ease-out;
-  white-space: nowrap;
-}
-
-.zk-btn:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-.zk-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.zk-btn-sm {
-  height: 36px;
-  padding: 0 12px;
-  font-size: 13px;
-}
-
-.zk-btn-primary {
-  background: var(--brand-700);
-  color: #ffffff;
-}
-.zk-btn-primary:hover:not(:disabled) {
-  background: var(--brand-800);
-}
-
-.zk-btn-secondary {
-  background: var(--surface);
-  color: var(--ink-700);
-  border-color: var(--border);
-}
-.zk-btn-secondary:hover:not(:disabled) {
-  background: var(--surface-muted);
-  border-color: var(--brand-500);
-  color: var(--ink-900);
-}
-
-.zk-btn-ghost {
-  background: transparent;
-  color: var(--ink-700);
-}
-.zk-btn-ghost:hover:not(:disabled) {
-  background: var(--surface-muted);
-  color: var(--ink-900);
-}
-
-.zk-btn-destructive {
-  background: var(--danger);
-  color: #ffffff;
-}
-.zk-btn-destructive:hover:not(:disabled) {
-  filter: brightness(0.92);
-}
-
-.zk-icon-btn {
-  width: 38px;
-  height: 38px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink-700);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  position: relative;
-  transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
-}
-.zk-icon-btn:hover {
-  background: var(--brand-50);
-  border-color: var(--brand-500);
-  color: var(--brand-700);
-}
-
-/* Inputs. */
-.zk-input {
-  width: 100%;
-  height: 40px;
-  padding: 0 12px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink-900);
-  font-size: 13.5px;
-  transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
-}
-.zk-input:focus {
-  outline: none;
-  border-color: var(--brand-700);
-  box-shadow: var(--focus);
-}
-
-/* Status pills. */
-.zk-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: var(--radius-chip);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-  white-space: nowrap;
-}
-.zk-pill-success {
-  background: var(--success-bg);
-  color: var(--success);
-}
-.zk-pill-warning {
-  background: var(--warning-bg);
-  color: var(--warning);
-}
-.zk-pill-danger {
-  background: var(--danger-bg);
-  color: var(--danger);
-}
-.zk-pill-info {
-  background: var(--info-bg);
-  color: var(--info);
-}
-.zk-pill-brand {
-  background: var(--brand-100);
-  color: var(--brand-800);
-}
-.zk-pill-neutral {
-  background: var(--surface-muted);
-  color: var(--ink-500);
-  border: 1px solid var(--border);
-}
-
-.dark .zk-pill-brand {
-  color: var(--brand-400);
-}
-
-/* Skeleton shimmer. */
-@keyframes zkShimmer {
-  0% {
-    background-position: 200% 0;
+  .zk-content {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 24px 28px 36px;
   }
-  100% {
-    background-position: -200% 0;
-  }
-}
-.zk-skeleton {
-  background: linear-gradient(90deg, var(--surface-muted) 25%, var(--divider) 50%, var(--surface-muted) 75%);
-  background-size: 200% 100%;
-  animation: zkShimmer 1.5s infinite linear;
-  border-radius: 8px;
-}
 
-/* Responsive shell breakpoints. */
-@media (max-width: 1199px) {
-  .zk-frame:not(.is-mobile) {
-    grid-template-columns: 76px minmax(0, 1fr);
+  .zk-content-inner {
+    max-width: 1440px;
+    margin: 0 auto;
+    width: 100%;
   }
-}
+
+  /* Sidebar navigation items */
+  .zk-nav-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: var(--radius-control);
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--ink-700);
+    text-decoration: none;
+    background: transparent;
+    border: 0;
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--motion-hover), color var(--motion-hover);
+  }
+
+  .zk-nav-item:hover {
+    background: var(--brand-50);
+    color: var(--ink-900);
+  }
+
+  .zk-nav-item.is-active {
+    background: var(--brand-100);
+    color: var(--brand-800);
+    font-weight: 600;
+  }
+
+  .zk-nav-item.is-active::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--brand-700);
+  }
+
+  .zk-nav-item:focus-visible,
+  .zk-btn:focus-visible,
+  .zk-icon-btn:focus-visible,
+  .zk-input:focus-visible,
+  .zk-select:focus-visible {
+    outline: none;
+    box-shadow: var(--focus);
+  }
+
+  /* Cards */
+  .zk-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card), var(--card-highlight);
+    padding: 20px;
+    transition: transform var(--motion-hover), box-shadow var(--motion-hover), border-color var(--motion-hover);
+  }
+
+  .zk-card-lift:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-lift), var(--card-highlight);
+  }
+
+  /* Buttons */
+  .zk-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 16px;
+    border-radius: var(--radius-control);
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background-color var(--motion-hover), transform 120ms ease-out, box-shadow var(--motion-hover),
+      border-color var(--motion-hover), color var(--motion-hover);
+    white-space: nowrap;
+    text-decoration: none;
+  }
+
+  .zk-btn:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .zk-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .zk-btn-sm {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .zk-btn-primary {
+    background: var(--brand-700);
+    color: var(--primary-foreground);
+  }
+  .zk-btn-primary:hover:not(:disabled) {
+    background: var(--brand-900);
+  }
+
+  .zk-btn-secondary {
+    background: var(--surface);
+    color: var(--ink-700);
+    border-color: var(--border);
+  }
+  .zk-btn-secondary:hover:not(:disabled) {
+    background: var(--brand-50);
+    border-color: var(--brand-500);
+    color: var(--ink-900);
+  }
+
+  .zk-btn-ghost {
+    background: transparent;
+    color: var(--ink-700);
+  }
+  .zk-btn-ghost:hover:not(:disabled) {
+    background: var(--brand-50);
+    color: var(--ink-900);
+  }
+
+  .zk-btn-destructive {
+    background: var(--danger);
+    color: var(--destructive-foreground);
+  }
+  .zk-btn-destructive:hover:not(:disabled) {
+    filter: brightness(0.92);
+  }
+
+  .zk-icon-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink-700);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+    transition: background-color var(--motion-hover), border-color var(--motion-hover), color var(--motion-hover);
+  }
+  .zk-icon-btn:hover {
+    background: var(--brand-50);
+    border-color: var(--brand-500);
+    color: var(--brand-700);
+  }
+
+  /* Inputs & Selects */
+  .zk-input,
+  .zk-select {
+    width: 100%;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink-900);
+    font-size: 13.5px;
+    transition: border-color var(--motion-hover), box-shadow var(--motion-hover);
+  }
+  .zk-input::placeholder {
+    color: var(--ink-400);
+  }
+  .zk-input:focus,
+  .zk-select:focus {
+    outline: none;
+    border-color: var(--brand-600);
+    box-shadow: var(--focus);
+  }
+
+  .zk-textarea {
+    width: 100%;
+    min-height: 84px;
+    padding: 10px 12px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink-900);
+    font-size: 13.5px;
+    transition: border-color var(--motion-hover), box-shadow var(--motion-hover);
+  }
+  .zk-textarea:focus {
+    outline: none;
+    border-color: var(--brand-600);
+    box-shadow: var(--focus);
+  }
+
+  /* Tables (Style guide: brand-50 header, 56px rows, hover brand-50, sticky header) */
+  .zk-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+  }
+  .zk-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--brand-50);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 16px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-500);
+    white-space: nowrap;
+  }
+  .zk-table tbody tr {
+    height: 56px;
+    border-bottom: 1px solid var(--divider);
+    transition: background-color var(--motion-hover);
+  }
+  .zk-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .zk-table tbody tr:hover {
+    background: var(--brand-50);
+  }
+  .zk-table tbody tr.is-pending-row {
+    background: var(--warning-bg);
+  }
+  .zk-table tbody td {
+    padding: 12px 16px;
+    font-size: 13px;
+    color: var(--ink-900);
+    vertical-align: middle;
+  }
+
+  /* Status & Role Pills */
+  .zk-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: var(--radius-chip);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  .zk-pill-success {
+    background: var(--success-bg);
+    color: var(--success);
+  }
+  .zk-pill-warning {
+    background: var(--warning-bg);
+    color: var(--warning);
+  }
+  .zk-pill-danger {
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+  .zk-pill-info {
+    background: var(--info-bg);
+    color: var(--info);
+  }
+  .zk-pill-brand {
+    background: var(--brand-100);
+    color: var(--brand-800);
+  }
+  .zk-pill-neutral {
+    background: var(--surface-muted);
+    color: var(--ink-500);
+    border: 1px solid var(--border);
+  }
+
+  /* Overline label */
+  .zk-overline {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-500);
+  }
+
+  /* Skeleton shimmer */
+  @keyframes zkShimmer {
+    0% {
+      background-position: 200% 0;
+    }
+    100% {
+      background-position: -200% 0;
+    }
+  }
+  .zk-skeleton {
+    background: linear-gradient(90deg, var(--surface-muted) 25%, var(--divider) 50%, var(--surface-muted) 75%);
+    background-size: 200% 100%;
+    animation: zkShimmer 1.5s infinite linear;
+    border-radius: 8px;
+  }
+
+  /* Responsive shell breakpoints (1024px drawer/rail, 767px mobile) */
+  @media (max-width: 1024px) {
+    .zk-frame:not(.is-mobile) {
+      grid-template-columns: 72px minmax(0, 1fr);
+    }
+  }
 
   @media (max-width: 767px) {
     .zk-canvas {

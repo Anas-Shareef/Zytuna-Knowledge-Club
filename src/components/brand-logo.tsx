@@ -30,7 +30,7 @@ export function BrandLogo({
     >
       <img
         src={onDark ? "/logo-mark-white.png" : "/logo-mark.png"}
-        alt="Zythuna"
+        alt="Zytuna"
         width={markSize}
         height={markSize}
         draggable={false}
@@ -49,23 +49,23 @@ export function BrandLogo({
               fontSize: 18,
               lineHeight: "20px",
               letterSpacing: "-0.02em",
-              color: onDark ? "#ffffff" : "var(--ink-900)",
+              color: onDark ? "var(--primary-foreground)" : "var(--ink-900)",
             }}
           >
-            Zythuna
+            Zytuna
           </span>
           <span
             style={{
               fontWeight: 600,
-              fontSize: 10.5,
+              fontSize: 10,
               lineHeight: "14px",
               letterSpacing: "0.09em",
               textTransform: "uppercase",
-              color: onDark ? "rgba(255,255,255,0.78)" : "var(--brand-600)",
+              color: onDark ? "rgba(255,255,255,0.78)" : "var(--ink-500)",
               marginTop: 2,
             }}
           >
-            Finance
+            Knowledge Club
           </span>
         </div>
       ) : null}

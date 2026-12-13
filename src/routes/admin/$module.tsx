@@ -5,7 +5,7 @@ import { getPageSpec } from "@/lib/page-specs";
 
 export const Route = createFileRoute("/admin/$module")({
   head: ({ params }) => ({
-    meta: [{ title: `Zythuna Finance — ${getPageSpec("admin", params.module)?.title ?? "Not found"}` }],
+    meta: [{ title: `Zytuna — ${getPageSpec("admin", params.module)?.title ?? "Not found"}` }],
   }),
   component: AdminModule,
 });
