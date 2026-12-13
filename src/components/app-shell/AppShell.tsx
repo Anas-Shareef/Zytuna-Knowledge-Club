@@ -64,7 +64,7 @@ function SidebarLink({ item, role, pathname }: { item: NavItem; role: DashboardR
       to={routeFor(role, item.path)}
       aria-current={active ? "page" : undefined}
       className={`flex min-h-10 w-full items-center gap-2.5 rounded-[14px] px-3 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${
-        active ? "bg-brand-500 text-white" : "text-muted-foreground hover:bg-brand-100 hover:text-text-strong"
+        active ? "bg-brand-100 text-brand-700" : "text-muted-foreground hover:bg-brand-100 hover:text-text-strong"
       }`}
     >
       <Icon className="size-5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
@@ -80,7 +80,7 @@ function HelpCard() {
   return (
     <div className="rounded-2xl bg-brand-100 p-3">
       <div className="flex items-center gap-2">
-        <span className="flex size-7 items-center justify-center rounded-full bg-brand-500 text-white">
+        <span className="flex size-7 items-center justify-center rounded-full bg-brand-700 text-white">
           <Sparkles className="size-3.5" aria-hidden="true" />
         </span>
         <p className="text-[11px] font-semibold text-text-strong">Need a hand?</p>
@@ -88,7 +88,7 @@ function HelpCard() {
       <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">Guides and help articles are coming soon.</p>
       <button
         type="button"
-        className="mt-2 w-full rounded-[12px] bg-brand-500 px-3 py-2 text-[11px] font-semibold text-white transition hover:bg-brand-600"
+        className="mt-2 w-full rounded-[12px] bg-brand-700 px-3 py-2 text-[11px] font-semibold text-white transition hover:bg-brand-800"
       >
         Go to help
       </button>
@@ -182,7 +182,7 @@ function TopBar({
           <span className="absolute right-1 top-1 size-1.5 rounded-full bg-danger" aria-hidden="true" />
         </button>
         <div className="flex h-9 items-center gap-2 rounded-full border border-border bg-card px-2.5">
-          <span className="flex size-6 items-center justify-center rounded-full bg-brand-500 text-[9px] font-bold text-white">ZA</span>
+          <span className="flex size-6 items-center justify-center rounded-full bg-brand-700 text-[9px] font-bold text-white">ZA</span>
           <span className="hidden text-left sm:block">
             <span className="block text-[10px] font-semibold text-text-strong">{roleNames[role]}</span>
             <span className="block text-[9px] text-muted-foreground">Signed in</span>

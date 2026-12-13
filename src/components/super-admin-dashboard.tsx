@@ -117,23 +117,23 @@ function MobileHero() {
       </div>
       <button
         type="button"
-        className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 text-[13px] font-semibold text-white shadow-[0_0_18px_color-mix(in_oklab,var(--brand-500)_45%,transparent)]"
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 text-[13px] font-semibold text-white transition hover:bg-brand-800"
       >
         <Plus className="size-4" aria-hidden="true" /> Add Member
       </button>
-      <section className="rounded-2xl bg-gradient-to-br from-brand-700 to-brand-500 p-5 text-white shadow-[0_12px_30px_color-mix(in_oklab,var(--brand-500)_25%,transparent)]">
+      <section className="rounded-2xl border border-border/70 bg-card p-5 shadow-[0_1px_2px_rgba(20,21,26,0.04)]">
         {STATS.map((stat) => (
-          <div key={stat.label} className="flex items-center justify-between gap-3 border-b border-white/15 py-3 last:border-0">
+          <div key={stat.label} className="flex items-center justify-between gap-3 border-b border-border py-3 last:border-0">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/15">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-100 text-brand-700">
                 <stat.icon className="size-4" aria-hidden="true" />
               </span>
               <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-white/75">{stat.label}</p>
-                <p className="font-heading text-[24px] font-bold tabular-nums">{stat.value}</p>
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">{stat.label}</p>
+                <p className="font-heading text-[26px] font-bold tabular-nums text-text-strong">{stat.value}</p>
               </div>
             </div>
-            <span className="shrink-0 text-[10px] font-semibold text-white/80">{stat.trend}</span>
+            <span className="shrink-0 text-[10px] font-semibold text-text-secondary">{stat.trend}</span>
           </div>
         ))}
       </section>

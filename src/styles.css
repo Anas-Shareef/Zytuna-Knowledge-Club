@@ -12,11 +12,11 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Design system definition.
+ * Design system definition (PRD v3.1).
  *
- * PRD v2.0 design tokens (section 4.1) plus the legacy shadcn token names, which are
- * aliased to the new tokens so existing utility classes (bg-primary, text-muted-foreground,
- * bg-brand-teal, ...) keep working after the palette flip to the green brand accent.
+ * Official palette (PRD section 3.1 / 3.2 / 3.3) in oklch, plus the legacy shadcn
+ * token names, which are aliased to the new tokens so existing utility classes
+ * (bg-primary, text-muted-foreground, bg-brand-teal, ...) keep working.
  */
 @theme inline {
   --font-heading: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
@@ -64,7 +64,7 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  /* Legacy brand aliases -> single brand accent scale. */
+  /* Legacy brand aliases -> the official teal/turquoise scale. */
   --color-brand-teal: var(--brand-500);
   --color-brand-cyan: var(--brand-600);
   --color-brand-aqua: var(--brand-500);
@@ -73,37 +73,57 @@
   --color-warning: var(--warning);
   --color-danger: var(--danger);
 
-  /* PRD v2.0 tokens (section 4.1). */
-  --color-bg-canvas: var(--bg-canvas);
-  --color-bg-card: var(--bg-card);
+  /* Official palette (PRD section 3). */
+  --color-brand-50: var(--brand-50);
+  --color-brand-100: var(--brand-100);
+  --color-brand-400: var(--brand-400);
   --color-brand-500: var(--brand-500);
   --color-brand-600: var(--brand-600);
   --color-brand-700: var(--brand-700);
-  --color-brand-100: var(--brand-100);
+  --color-brand-800: var(--brand-800);
+  --color-brand-900: var(--brand-900);
+  --color-brand-950: var(--brand-950);
   --color-brand-hatch: var(--brand-hatch);
+  --color-bg-canvas: var(--bg-canvas);
+  --color-bg-card: var(--bg-card);
+  --color-bg-surface-muted: var(--bg-surface-muted);
   --color-text-strong: var(--text-strong);
+  --color-text-secondary: var(--text-secondary);
   --color-text-muted: var(--text-muted);
+  --color-divider: var(--divider);
   --color-info: var(--info);
 }
 
 :root {
   --radius: 0.625rem;
 
-  /* PRD v2.0 semantic tokens. */
-  --bg-canvas: oklch(94.5268 3.1091 283.8);
-  --bg-card: oklch(100 0.0142 260);
-  --brand-500: oklch(59.7668 65.1044 148.7);
-  --brand-600: oklch(55.3692 60.9678 149);
-  --brand-700: oklch(51.2424 57.2753 149.2);
-  --brand-100: oklch(95.5416 7.0021 163.2);
-  --brand-hatch: oklch(94.5209 8.7684 163.1);
-  --text-strong: oklch(6.8617 3.7201 283.4);
-  --text-muted: oklch(58.8069 8.0003 283);
-  --border: oklch(93.8280 3.1140 283.8);
-  --success: oklch(70.2312 73.7093 146.9);
-  --danger: oklch(54.9748 75.5949 31.2);
-  --warning: oklch(63.7231 82.3672 55.2);
-  --info: oklch(51.1482 85.2505 296);
+  /* Official brand palette (PRD v3.1 section 3.1). */
+  --brand-50: oklch(97.7892 2.4857 211.4);
+  --brand-100: oklch(95.3768 5.9379 209.1);
+  --brand-400: oklch(76.8274 27.5778 212.4);
+  --brand-500: oklch(70.6944 31.0324 217.1);
+  --brand-600: oklch(54.5590 29.3856 216.7);
+  --brand-700: oklch(44.1839 26.0653 217.3);
+  --brand-800: oklch(36.6182 23.0445 219.3);
+  --brand-900: oklch(31.1608 20.4613 219.2);
+  --brand-950: oklch(23.8310 16.9856 215.4);
+  --brand-hatch: oklch(96.3495 4.5986 212.2); /* brand-500 at 12% over white */
+
+  /* Neutral palette (PRD v3.1 section 3.2). */
+  --bg-canvas: oklch(96.7884 1.2432 255.7); /* #F4F6F8 */
+  --bg-card: oklch(100 0.0142 260); /* #FFFFFF */
+  --bg-surface-muted: oklch(98.1757 1.2396 255.7); /* #F8FAFC */
+  --text-strong: oklch(16.2664 8.8127 232.2); /* #182B32 */
+  --text-secondary: oklch(48.9786 8.1750 239.4); /* #667780 */
+  --text-muted: oklch(66.9196 5.7446 234.5); /* #98A5AB */
+  --border: oklch(93.1070 2.3303 241.3); /* #E7ECEF */
+  --divider: oklch(94.9748 1.4708 244.3); /* #EEF1F3 */
+
+  /* Semantic colors (PRD v3.1 section 3.3). */
+  --success: oklch(48.7944 41.9948 160.6); /* #16845B */
+  --danger: oklch(50.6690 65.1633 29.8); /* #D64545 */
+  --warning: oklch(55.9294 57.4755 72.7); /* #B7791F */
+  --info: oklch(50.0944 57.7156 284.1); /* #3975D7 */
 
   /* Legacy aliases (existing utility names keep working). */
   --background: var(--bg-canvas);
@@ -112,7 +132,7 @@
   --card-foreground: var(--text-strong);
   --popover: var(--bg-card);
   --popover-foreground: var(--text-strong);
-  --primary: var(--brand-500);
+  --primary: var(--brand-700);
   --primary-foreground: #ffffff;
   --secondary: var(--brand-100);
   --secondary-foreground: var(--text-strong);
@@ -123,9 +143,9 @@
   --destructive: var(--danger);
   --destructive-foreground: #ffffff;
   --input: var(--border);
-  --ring: var(--brand-500);
+  --ring: var(--brand-600);
 
-  /* Legacy brand aliases point at the single brand accent scale. */
+  /* Legacy brand aliases point at the official teal/turquoise scale. */
   --brand-teal: var(--brand-500);
   --brand-cyan: var(--brand-600);
   --brand-aqua: var(--brand-500);
@@ -140,39 +160,47 @@
 
   --sidebar: var(--bg-card);
   --sidebar-foreground: var(--text-strong);
-  --sidebar-primary: var(--brand-500);
+  --sidebar-primary: var(--brand-700);
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: var(--brand-100);
   --sidebar-accent-foreground: var(--text-strong);
   --sidebar-border: var(--border);
-  --sidebar-ring: var(--brand-500);
-  --surface-soft: var(--bg-canvas);
+  --sidebar-ring: var(--brand-600);
+  --surface-soft: var(--bg-surface-muted);
 }
 
 .dark {
   color-scheme: dark;
-  --bg-canvas: oklch(0.16 0.03 224);
-  --bg-card: oklch(0.22 0.04 224);
-  --brand-500: oklch(0.72 0.14 149);
-  --brand-600: oklch(0.62 0.12 149);
-  --brand-700: oklch(0.52 0.11 149);
-  --brand-100: oklch(0.27 0.05 149);
-  --brand-hatch: oklch(0.23 0.05 149);
+  --bg-canvas: oklch(0.19 0.035 224);
+  --bg-card: oklch(0.24 0.045 224);
+  --bg-surface-muted: oklch(0.21 0.04 224);
   --text-strong: oklch(0.96 0.017 224);
+  --text-secondary: oklch(0.8 0.03 224);
   --text-muted: oklch(0.72 0.04 224);
   --border: oklch(0.32 0.05 224);
-  --success: oklch(0.72 0.15 149);
-  --danger: oklch(0.72 0.18 27.3);
-  --warning: oklch(0.79 0.14 58.3);
-  --info: oklch(0.66 0.13 265);
+  --divider: oklch(0.3 0.045 224);
+  --brand-50: oklch(0.23 0.05 224);
+  --brand-100: oklch(0.27 0.06 224);
+  --brand-400: oklch(0.66 0.14 212);
+  --brand-500: oklch(0.72 0.15 217);
+  --brand-600: oklch(0.62 0.13 217);
+  --brand-700: oklch(0.55 0.12 217);
+  --brand-800: oklch(0.45 0.11 217);
+  --brand-900: oklch(0.36 0.1 217);
+  --brand-950: oklch(0.28 0.09 217);
+  --brand-hatch: oklch(0.25 0.06 217);
+  --success: oklch(0.68 0.16 150);
+  --danger: oklch(0.72 0.18 27);
+  --warning: oklch(0.79 0.14 58);
+  --info: oklch(0.66 0.14 265);
   --background: var(--bg-canvas);
   --foreground: var(--text-strong);
   --card: var(--bg-card);
   --card-foreground: var(--text-strong);
   --popover: var(--bg-card);
   --popover-foreground: var(--text-strong);
-  --primary: var(--brand-500);
-  --primary-foreground: #0b140e;
+  --primary: var(--brand-700);
+  --primary-foreground: #ffffff;
   --secondary: var(--brand-100);
   --secondary-foreground: var(--text-strong);
   --muted: var(--bg-canvas);
@@ -182,7 +210,7 @@
   --destructive: var(--danger);
   --destructive-foreground: #ffffff;
   --input: var(--border);
-  --ring: var(--brand-500);
+  --ring: var(--brand-600);
   --brand-teal: var(--brand-500);
   --brand-cyan: var(--brand-600);
   --brand-aqua: var(--brand-500);
@@ -194,13 +222,13 @@
   --chart-5: var(--info);
   --sidebar: var(--bg-card);
   --sidebar-foreground: var(--text-strong);
-  --sidebar-primary: var(--brand-500);
-  --sidebar-primary-foreground: #0b140e;
+  --sidebar-primary: var(--brand-700);
+  --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: var(--brand-100);
   --sidebar-accent-foreground: var(--text-strong);
   --sidebar-border: var(--border);
-  --sidebar-ring: var(--brand-500);
-  --surface-soft: var(--bg-canvas);
+  --sidebar-ring: var(--brand-600);
+  --surface-soft: var(--bg-surface-muted);
 }
 
 @layer base {
