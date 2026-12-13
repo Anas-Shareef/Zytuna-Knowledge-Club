@@ -1,6 +1,6 @@
-export { StatCard, type StatTone } from "./StatCard";
-export type { StatCardProps } from "./StatCard";
-export { StatusPill } from "./StatusPill";
+export { StatCard } from "./StatCard";
+export type { StatCardProps, StatDelta } from "./StatCard";
+export { StatusPill, RoleChip } from "./StatusPill";
 export { ChartCard } from "./ChartCard";
 export type { ChartCardProps } from "./ChartCard";
 export { ListCard } from "./ListCard";

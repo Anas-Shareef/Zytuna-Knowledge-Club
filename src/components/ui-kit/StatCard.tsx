@@ -1,52 +1,243 @@
-import { ArrowDownRight, ArrowUpRight, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Minus,
+  type LucideIcon,
+} from "lucide-react";
 
-export type StatTone = "brand" | "success" | "warning" | "danger" | "neutral";
+export type StatDelta = {
+  value: string;
+  direction: "up" | "down" | "neutral";
+} | null;
 
 export type StatCardProps = {
   label: string;
   value: string;
-  icon?: LucideIcon | undefined;
-  trend?: string | undefined;
-  trendUp?: boolean | undefined;
-  tone?: StatTone | undefined;
+  /** Raw number for the first-load count-up; pair with `formatAnimated`. */
+  numericValue?: number;
+  formatAnimated?: (value: number) => string;
+  /** Exact full value shown on hover when the tile is abbreviated. */
+  tooltipValue?: string;
+  icon: LucideIcon;
+  delta?: StatDelta | undefined;
+  comparisonText?: string;
+  sparkline?: number[];
+  footer?: ReactNode;
+  onClick?: () => void;
 };
 
-const toneClasses: Record<StatTone, string> = {
-  brand: "bg-brand-500/10 text-brand-600",
-  success: "bg-success/10 text-success",
-  warning: "bg-warning/10 text-warning",
-  danger: "bg-danger/10 text-danger",
-  neutral: "bg-muted text-muted-foreground",
-};
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (!query) return;
+    setReduced(query.matches);
+    const handler = (event: MediaQueryListEvent) => setReduced(event.matches);
+    query.addEventListener?.("change", handler);
+    return () => query.removeEventListener?.("change", handler);
+  }, []);
+  return reduced;
+}
+
+function Sparkline({ points }: { points: number[] }) {
+  if (points.length < 2) return null;
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const span = max - min || 1;
+  const path = points
+    .map((value, index) => {
+      const x = (index / (points.length - 1)) * 64;
+      const y = 21 - ((value - min) / span) * 18;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+
+  return (
+    <svg
+      width="64"
+      height="24"
+      viewBox="0 0 64 24"
+      className="shrink-0"
+      aria-hidden="true"
+    >
+      <polyline
+        fill="none"
+        stroke="var(--brand-500)"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={path}
+      />
+    </svg>
+  );
+}
 
 /**
- * Stat card (PRD section 6.1): colored circular icon, label, big number,
- * trend chip at the bottom right (green with plus, red with minus).
+ * KPI tile (style guide `StatCard`): label + icon chip, 30px tabular value,
+ * delta chip with direction icon (never colour alone), comparison caption,
+ * optional sparkline and footer, plus a 2px hover lift. Values count up once
+ * on first load unless the user prefers reduced motion.
  */
-export function StatCard({ label, value, icon: Icon, trend, trendUp = true, tone = "brand" }: StatCardProps) {
+export function StatCard({
+  label,
+  value,
+  numericValue,
+  formatAnimated,
+  tooltipValue,
+  icon: Icon,
+  delta,
+  comparisonText,
+  sparkline,
+  footer,
+  onClick,
+}: StatCardProps) {
+  const reducedMotion = useReducedMotion();
+  const hasAnimated = useRef(false);
+  const [displayValue, setDisplayValue] = useState(value);
+
+  useEffect(() => {
+    if (
+      reducedMotion ||
+      hasAnimated.current ||
+      numericValue === undefined ||
+      !formatAnimated ||
+      !Number.isFinite(numericValue)
+    ) {
+      setDisplayValue(value);
+      return;
+    }
+
+    hasAnimated.current = true;
+    const duration = 520;
+    const start = performance.now();
+    let frame = 0;
+
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplayValue(formatAnimated(numericValue * eased));
+      if (progress < 1) {
+        frame = requestAnimationFrame(tick);
+      } else {
+        setDisplayValue(value);
+      }
+    };
+
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value, numericValue, formatAnimated, reducedMotion]);
+
   return (
-    <article className="flex h-full flex-col rounded-2xl border border-border/70 bg-card p-4 shadow-[0_1px_2px_rgba(20,21,26,0.04)] transition-shadow hover:shadow-md">
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-[11px] font-medium text-muted-foreground">{label}</p>
-        {Icon ? (
-          <span className={`flex size-8 shrink-0 items-center justify-center rounded-xl ${toneClasses[tone]}`}>
-            <Icon className="size-4" strokeWidth={1.8} aria-hidden="true" />
-          </span>
-        ) : null}
+    <div
+      onClick={onClick}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={
+        onClick
+          ? (event) => (event.key === "Enter" || event.key === " ") && onClick()
+          : undefined
+      }
+      className={`zk-card zk-card-lift flex flex-col justify-between ${onClick ? "cursor-pointer" : ""}`}
+      style={{ minHeight: 132 }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span
+          style={{
+            fontSize: 13,
+            lineHeight: "18px",
+            fontWeight: 500,
+            color: "var(--ink-500)",
+          }}
+        >
+          {label}
+        </span>
+        <span
+          className="flex shrink-0 items-center justify-center"
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 10,
+            background: "var(--brand-100)",
+            color: "var(--brand-700)",
+          }}
+        >
+          <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
+        </span>
       </div>
-      <p className="mt-2 font-heading text-[28px] font-bold leading-none tracking-tight text-text-strong tabular-nums">{value}</p>
-      {trend ? (
-        <div className="mt-auto flex items-center justify-end pt-3">
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-              trendUp ? "bg-success/10 text-success" : "bg-danger/10 text-danger"
-            }`}
+
+      <div className="mt-2.5 flex items-end justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              title={tooltipValue}
+              className="font-bold tracking-tight tabular-nums"
+              style={{
+                fontSize: 30,
+                lineHeight: "36px",
+                color: "var(--ink-900)",
+                letterSpacing: "-0.02em",
+              }}
+            >
+              {displayValue}
+            </span>
+
+            {delta ? (
+              <span
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
+                style={{
+                  background:
+                    delta.direction === "up"
+                      ? "var(--success-bg)"
+                      : delta.direction === "down"
+                        ? "var(--danger-bg)"
+                        : "var(--surface-muted)",
+                  color:
+                    delta.direction === "up"
+                      ? "var(--success)"
+                      : delta.direction === "down"
+                        ? "var(--danger)"
+                        : "var(--ink-500)",
+                }}
+              >
+                {delta.direction === "up" ? (
+                  <ArrowUpRight size={12} aria-hidden="true" />
+                ) : delta.direction === "down" ? (
+                  <ArrowDownRight size={12} aria-hidden="true" />
+                ) : (
+                  <Minus size={12} aria-hidden="true" />
+                )}
+                {delta.value}
+              </span>
+            ) : null}
+          </div>
+
+          <div
+            className="mt-1"
+            style={{
+              fontSize: 12,
+              lineHeight: "16px",
+              color: "var(--ink-500)",
+            }}
           >
-            {trendUp ? <ArrowUpRight className="size-3" aria-hidden="true" /> : <ArrowDownRight className="size-3" aria-hidden="true" />}
-            {trend}
-          </span>
+            {comparisonText || (delta ? "" : "No previous period")}
+          </div>
+        </div>
+
+        {sparkline ? <Sparkline points={sparkline} /> : null}
+      </div>
+
+      {footer ? (
+        <div
+          className="mt-3 flex flex-wrap items-center gap-2 pt-2.5 text-[11.5px]"
+          style={{
+            borderTop: "1px solid var(--divider)",
+            color: "var(--ink-500)",
+          }}
+        >
+          {footer}
         </div>
       ) : null}
-    </article>
+    </div>
   );
 }

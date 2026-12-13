@@ -1,38 +1,121 @@
-type StatusEntry = {
-  className: string;
-  dot: string;
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Info,
+  Lock,
+  RotateCcw,
+  XCircle,
+  type LucideIcon,
+} from "lucide-react";
+
+type PillTone = "success" | "warning" | "danger" | "info" | "neutral";
+
+const STATUS_TONES: Record<string, { tone: PillTone; icon: LucideIcon }> = {
+  completed: { tone: "success", icon: CheckCircle2 },
+  approved: { tone: "success", icon: CheckCircle2 },
+  paid: { tone: "success", icon: CheckCircle2 },
+  active: { tone: "success", icon: CheckCircle2 },
+  verified: { tone: "success", icon: CheckCircle2 },
+  settled: { tone: "success", icon: CheckCircle2 },
+  pending: { tone: "warning", icon: Clock },
+  review: { tone: "warning", icon: Clock },
+  in_review: { tone: "warning", icon: Clock },
+  under_review: { tone: "warning", icon: Clock },
+  due: { tone: "warning", icon: Clock },
+  submitted: { tone: "warning", icon: Clock },
+  rejected: { tone: "danger", icon: XCircle },
+  failed: { tone: "danger", icon: XCircle },
+  overdue: { tone: "danger", icon: XCircle },
+  late: { tone: "danger", icon: XCircle },
+  cancelled: { tone: "danger", icon: XCircle },
+  declined: { tone: "danger", icon: XCircle },
+  reversed: { tone: "neutral", icon: RotateCcw },
+  refunded: { tone: "neutral", icon: RotateCcw },
+  withdrawn: { tone: "neutral", icon: RotateCcw },
+  locked: { tone: "neutral", icon: Lock },
+  frozen: { tone: "neutral", icon: Lock },
+  closed: { tone: "neutral", icon: Lock },
+  info: { tone: "info", icon: Info },
+  disbursed: { tone: "info", icon: Info },
 };
 
-const STATUS_MAP: Record<string, StatusEntry> = {
-  approved: { className: "bg-success/10 text-success", dot: "bg-success" },
-  completed: { className: "bg-success/10 text-success", dot: "bg-success" },
-  paid: { className: "bg-success/10 text-success", dot: "bg-success" },
-  active: { className: "bg-success/10 text-success", dot: "bg-success" },
-  verified: { className: "bg-success/10 text-success", dot: "bg-success" },
-  pending: { className: "bg-warning/10 text-warning", dot: "bg-warning" },
-  review: { className: "bg-warning/10 text-warning", dot: "bg-warning" },
-  overdue: { className: "bg-warning/10 text-warning", dot: "bg-warning" },
-  rejected: { className: "bg-danger/10 text-danger", dot: "bg-danger" },
-  failed: { className: "bg-danger/10 text-danger", dot: "bg-danger" },
-  inactive: { className: "bg-muted text-muted-foreground", dot: "bg-muted-foreground" },
-  new: { className: "bg-info/10 text-info", dot: "bg-info" },
-  draft: { className: "bg-info/10 text-info", dot: "bg-info" },
-};
-
-const NEUTRAL: StatusEntry = { className: "bg-muted text-muted-foreground", dot: "bg-muted-foreground" };
+function titleCase(value: string) {
+  if (!value) return "Unknown";
+  const normalized = value.replaceAll("_", " ");
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+}
 
 /**
- * Status pill (PRD section 6.4): dot + label on a tinted background.
+ * Status pill (style guide `StatusPill`): tinted semantic background + icon +
+ * label, so status is never communicated by colour alone.
  */
-export function StatusPill({ status, className }: { status: string; className?: string }) {
-  const key = status.trim().toLowerCase();
-  const entry = STATUS_MAP[key] ?? NEUTRAL;
+export function StatusPill({
+  status,
+  label,
+}: {
+  status: string;
+  label?: string;
+}) {
+  const key = (status ?? "").trim().toLowerCase();
+  const entry = STATUS_TONES[key];
+  const tone: PillTone = entry?.tone ?? (key ? "neutral" : "neutral");
+  const Icon = entry?.icon ?? (key ? AlertCircle : Info);
+  const text =
+    label ??
+    (key === "in_review" || key === "under_review"
+      ? "Pending review"
+      : titleCase(key));
+
+  return (
+    <span className={`zk-pill zk-pill-${tone}`}>
+      <Icon size={12} strokeWidth={2.2} aria-hidden="true" />
+      <span>{text}</span>
+    </span>
+  );
+}
+
+/** Role chip: Super Admin, Admin or Member, each with its own tint. */
+export function RoleChip({ role }: { role: string }) {
+  const normalized = (role || "member").toLowerCase();
+  if (
+    normalized === "super" ||
+    normalized === "super-admin" ||
+    normalized === "super_admin"
+  ) {
+    return (
+      <span
+        className="zk-pill zk-pill-brand uppercase tracking-wider"
+        style={{ fontSize: 11, fontWeight: 700 }}
+      >
+        Super Admin
+      </span>
+    );
+  }
+  if (normalized === "admin" || normalized === "reviewer") {
+    return (
+      <span
+        className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider"
+        style={{
+          background: "var(--brand-50)",
+          color: "var(--brand-700)",
+          border: "1px solid var(--brand-100)",
+        }}
+      >
+        Admin
+      </span>
+    );
+  }
   return (
     <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium ${entry.className} ${className ?? ""}`}
+      className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider"
+      style={{
+        background: "var(--surface-muted)",
+        color: "var(--ink-500)",
+        border: "1px solid var(--border)",
+      }}
     >
-      <i className={`size-1.5 shrink-0 rounded-full ${entry.dot}`} aria-hidden="true" />
-      {status}
+      Member
     </span>
   );
 }

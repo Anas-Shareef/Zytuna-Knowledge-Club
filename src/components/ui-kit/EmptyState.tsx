@@ -7,14 +7,29 @@ export type EmptyStateProps = {
 };
 
 /**
- * Empty state (PRD section 6.9): simple illustration + one-line help +
- * primary action.
+ * Empty state: one-line explanation plus an optional single action.
  */
 export function EmptyState({ title, message, action }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border bg-card/60 px-4 py-10 text-center">
-      <p className="font-heading text-[14px] font-semibold text-text-strong">{title}</p>
-      <p className="max-w-xs text-[11px] leading-relaxed text-muted-foreground">{message}</p>
+    <div
+      className="flex flex-col items-center gap-2 rounded-[14px] px-4 py-9 text-center"
+      style={{
+        border: "1px dashed var(--border)",
+        background: "var(--surface-muted)",
+      }}
+    >
+      <p
+        className="text-[13.5px] font-semibold"
+        style={{ color: "var(--ink-900)" }}
+      >
+        {title}
+      </p>
+      <p
+        className="max-w-xs text-[12px] leading-relaxed"
+        style={{ color: "var(--ink-500)" }}
+      >
+        {message}
+      </p>
       {action ? <div className="mt-1">{action}</div> : null}
     </div>
   );

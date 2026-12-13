@@ -7,15 +7,24 @@ export type ListCardProps = {
 };
 
 /**
- * List card (PRD section 6.7): like "Top Mentors" — avatar, name, muted
- * subtitle, action menu. Used for recent members, top savers, pending approvals.
+ * List card wrapper: title + caption + list body, on the shared `zk-card`
+ * recipe. Used for recent members, top savers and pending approvals.
  */
 export function ListCard({ title, caption, children }: ListCardProps) {
   return (
-    <section className="rounded-2xl border border-border/70 bg-card p-4 shadow-[0_1px_2px_rgba(20,21,26,0.04)] sm:p-5">
+    <section className="zk-card">
       <div className="mb-3">
-        <h2 className="font-heading text-[15px] font-bold text-text-strong">{title}</h2>
-        {caption ? <p className="mt-1 text-[11px] text-muted-foreground">{caption}</p> : null}
+        <h2
+          className="font-semibold"
+          style={{ fontSize: 16, lineHeight: "22px", color: "var(--ink-900)" }}
+        >
+          {title}
+        </h2>
+        {caption ? (
+          <p className="mt-1 text-[12px]" style={{ color: "var(--ink-500)" }}>
+            {caption}
+          </p>
+        ) : null}
       </div>
       {children}
     </section>
