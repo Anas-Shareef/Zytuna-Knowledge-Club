@@ -14,23 +14,12 @@
 /*
  * Design system definition.
  *
- * The design lives in this file: oklch color tokens on the shadcn variables
- * (--background, --foreground, --primary, --secondary, --muted, --accent, ...) plus
- * new tokens as needed, font tokens, and custom styles and animations.
- *
- * The @theme inline block maps CSS custom properties to Tailwind utility
- * classes (e.g. --color-primary -> bg-primary, text-primary).
- *
- * The :root and .dark blocks define the actual color values using oklch.
- * All colors MUST use oklch format.
- *
- * To add a new semantic color:
- * 1. Add the variable to :root (light value) and .dark (dark value)
- * 2. Register it in @theme inline as --color-<name>: var(--<name>)
+ * PRD v2.0 design tokens (section 4.1) plus the legacy shadcn token names, which are
+ * aliased to the new tokens so existing utility classes (bg-primary, text-muted-foreground,
+ * bg-brand-teal, ...) keep working after the palette flip to the green brand accent.
  */
-
 @theme inline {
-  --font-heading: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -39,6 +28,8 @@
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
+
+  /* Legacy shadcn mappings (kept working). */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -72,102 +63,144 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --color-surface-soft: var(--surface-soft);
-  --color-brand-teal: var(--brand-teal);
-  --color-brand-cyan: var(--brand-cyan);
-  --color-brand-aqua: var(--brand-aqua);
-  --color-brand-champagne: var(--brand-champagne);
+
+  /* Legacy brand aliases -> single brand accent scale. */
+  --color-brand-teal: var(--brand-500);
+  --color-brand-cyan: var(--brand-600);
+  --color-brand-aqua: var(--brand-500);
+  --color-brand-champagne: var(--brand-600);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
+
+  /* PRD v2.0 tokens (section 4.1). */
+  --color-bg-canvas: var(--bg-canvas);
+  --color-bg-card: var(--bg-card);
+  --color-brand-500: var(--brand-500);
+  --color-brand-600: var(--brand-600);
+  --color-brand-700: var(--brand-700);
+  --color-brand-100: var(--brand-100);
+  --color-brand-hatch: var(--brand-hatch);
+  --color-text-strong: var(--text-strong);
+  --color-text-muted: var(--text-muted);
+  --color-info: var(--info);
 }
 
 :root {
   --radius: 0.625rem;
-  --background: oklch(0.981 0.007 219.6);
-  --foreground: oklch(0.267 0.045 224.8);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.267 0.045 224.8);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.267 0.045 224.8);
-  --primary: oklch(0.393 0.071 226.5);
-  --primary-foreground: oklch(0.99 0.005 220);
-  --secondary: oklch(0.96 0.017 215.5);
-  --secondary-foreground: oklch(0.393 0.071 226.5);
-  --muted: oklch(0.96 0.017 215.5);
-  --muted-foreground: oklch(0.49 0.045 225);
-  --accent: oklch(0.96 0.017 215.5);
-  --accent-foreground: oklch(0.267 0.045 224.8);
-  --destructive: oklch(0.577 0.215 27.3);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(0.91 0.019 215.5);
-  --input: oklch(0.91 0.019 215.5);
-  --ring: oklch(0.723 0.131 224.2);
-  --chart-1: oklch(0.393 0.071 226.5);
-  --chart-2: oklch(0.723 0.131 224.2);
-  --chart-3: oklch(0.769 0.101 212.7);
-  --chart-4: oklch(0.748 0.099 86.1);
-  --chart-5: oklch(0.627 0.17 149.2);
-  --sidebar: oklch(0.267 0.045 224.8);
-  --sidebar-foreground: oklch(0.96 0.017 215.5);
-  --sidebar-primary: oklch(0.723 0.131 224.2);
-  --sidebar-primary-foreground: oklch(0.267 0.045 224.8);
-  --sidebar-accent: oklch(0.335 0.05 225);
-  --sidebar-accent-foreground: oklch(0.99 0.005 220);
-  --sidebar-border: oklch(1 0 0 / 12%);
-  --sidebar-ring: oklch(0.723 0.131 224.2);
-  --surface-soft: oklch(0.96 0.017 215.5);
-  --brand-teal: oklch(0.393 0.071 226.5);
-  --brand-cyan: oklch(0.723 0.131 224.2);
-  --brand-aqua: oklch(0.769 0.101 212.7);
-  --brand-champagne: oklch(0.748 0.099 86.1);
-  --success: oklch(0.627 0.17 149.2);
-  --warning: oklch(0.666 0.157 58.3);
-  --danger: oklch(0.577 0.215 27.3);
+
+  /* PRD v2.0 semantic tokens. */
+  --bg-canvas: oklch(94.5268 3.1091 283.8);
+  --bg-card: oklch(100 0.0142 260);
+  --brand-500: oklch(59.7668 65.1044 148.7);
+  --brand-600: oklch(55.3692 60.9678 149);
+  --brand-700: oklch(51.2424 57.2753 149.2);
+  --brand-100: oklch(95.5416 7.0021 163.2);
+  --brand-hatch: oklch(94.5209 8.7684 163.1);
+  --text-strong: oklch(6.8617 3.7201 283.4);
+  --text-muted: oklch(58.8069 8.0003 283);
+  --border: oklch(93.8280 3.1140 283.8);
+  --success: oklch(70.2312 73.7093 146.9);
+  --danger: oklch(54.9748 75.5949 31.2);
+  --warning: oklch(63.7231 82.3672 55.2);
+  --info: oklch(51.1482 85.2505 296);
+
+  /* Legacy aliases (existing utility names keep working). */
+  --background: var(--bg-canvas);
+  --foreground: var(--text-strong);
+  --card: var(--bg-card);
+  --card-foreground: var(--text-strong);
+  --popover: var(--bg-card);
+  --popover-foreground: var(--text-strong);
+  --primary: var(--brand-500);
+  --primary-foreground: #ffffff;
+  --secondary: var(--brand-100);
+  --secondary-foreground: var(--text-strong);
+  --muted: var(--bg-canvas);
+  --muted-foreground: var(--text-muted);
+  --accent: var(--brand-100);
+  --accent-foreground: var(--text-strong);
+  --destructive: var(--danger);
+  --destructive-foreground: #ffffff;
+  --input: var(--border);
+  --ring: var(--brand-500);
+
+  /* Legacy brand aliases point at the single brand accent scale. */
+  --brand-teal: var(--brand-500);
+  --brand-cyan: var(--brand-600);
+  --brand-aqua: var(--brand-500);
+  --brand-champagne: var(--brand-600);
+
+  /* Chart series: solid brand for the main series, hatched brand for comparison. */
+  --chart-1: var(--brand-500);
+  --chart-2: var(--brand-hatch);
+  --chart-3: var(--success);
+  --chart-4: var(--warning);
+  --chart-5: var(--info);
+
+  --sidebar: var(--bg-card);
+  --sidebar-foreground: var(--text-strong);
+  --sidebar-primary: var(--brand-500);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--brand-100);
+  --sidebar-accent-foreground: var(--text-strong);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--brand-500);
+  --surface-soft: var(--bg-canvas);
 }
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.19 0.04 225);
-  --foreground: oklch(0.96 0.017 215.5);
-  --card: oklch(0.24 0.045 225);
-  --card-foreground: oklch(0.96 0.017 215.5);
-  --popover: oklch(0.24 0.045 225);
-  --popover-foreground: oklch(0.96 0.017 215.5);
-  --primary: oklch(0.769 0.101 212.7);
-  --primary-foreground: oklch(0.19 0.04 225);
-  --secondary: oklch(0.335 0.05 225);
-  --secondary-foreground: oklch(0.96 0.017 215.5);
-  --muted: oklch(0.335 0.05 225);
-  --muted-foreground: oklch(0.76 0.04 215);
-  --accent: oklch(0.335 0.05 225);
-  --accent-foreground: oklch(0.96 0.017 215.5);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.96 0.017 215.5);
-  --border: oklch(0.39 0.045 225);
-  --input: oklch(0.39 0.045 225);
-  --ring: oklch(0.769 0.101 212.7);
-  --chart-1: oklch(0.723 0.131 224.2);
-  --chart-2: oklch(0.769 0.101 212.7);
-  --chart-3: oklch(0.748 0.099 86.1);
-  --chart-4: oklch(0.627 0.17 149.2);
-  --chart-5: oklch(0.666 0.157 58.3);
-  --sidebar: oklch(0.15 0.035 225);
-  --sidebar-foreground: oklch(0.96 0.017 215.5);
-  --sidebar-primary: oklch(0.769 0.101 212.7);
-  --sidebar-primary-foreground: oklch(0.19 0.04 225);
-  --sidebar-accent: oklch(0.27 0.045 225);
-  --sidebar-accent-foreground: oklch(0.96 0.017 215.5);
-  --sidebar-border: oklch(1 0 0 / 12%);
-  --sidebar-ring: oklch(0.769 0.101 212.7);
-  --surface-soft: oklch(0.27 0.045 225);
-  --brand-teal: oklch(0.769 0.101 212.7);
-  --brand-cyan: oklch(0.723 0.131 224.2);
-  --brand-aqua: oklch(0.769 0.101 212.7);
-  --brand-champagne: oklch(0.748 0.099 86.1);
-  --success: oklch(0.72 0.15 149.2);
-  --warning: oklch(0.79 0.14 58.3);
+  --bg-canvas: oklch(0.16 0.03 224);
+  --bg-card: oklch(0.22 0.04 224);
+  --brand-500: oklch(0.72 0.14 149);
+  --brand-600: oklch(0.62 0.12 149);
+  --brand-700: oklch(0.52 0.11 149);
+  --brand-100: oklch(0.27 0.05 149);
+  --brand-hatch: oklch(0.23 0.05 149);
+  --text-strong: oklch(0.96 0.017 224);
+  --text-muted: oklch(0.72 0.04 224);
+  --border: oklch(0.32 0.05 224);
+  --success: oklch(0.72 0.15 149);
   --danger: oklch(0.72 0.18 27.3);
+  --warning: oklch(0.79 0.14 58.3);
+  --info: oklch(0.66 0.13 265);
+  --background: var(--bg-canvas);
+  --foreground: var(--text-strong);
+  --card: var(--bg-card);
+  --card-foreground: var(--text-strong);
+  --popover: var(--bg-card);
+  --popover-foreground: var(--text-strong);
+  --primary: var(--brand-500);
+  --primary-foreground: #0b140e;
+  --secondary: var(--brand-100);
+  --secondary-foreground: var(--text-strong);
+  --muted: var(--bg-canvas);
+  --muted-foreground: var(--text-muted);
+  --accent: var(--brand-100);
+  --accent-foreground: var(--text-strong);
+  --destructive: var(--danger);
+  --destructive-foreground: #ffffff;
+  --input: var(--border);
+  --ring: var(--brand-500);
+  --brand-teal: var(--brand-500);
+  --brand-cyan: var(--brand-600);
+  --brand-aqua: var(--brand-500);
+  --brand-champagne: var(--brand-600);
+  --chart-1: var(--brand-500);
+  --chart-2: var(--brand-hatch);
+  --chart-3: var(--success);
+  --chart-4: var(--warning);
+  --chart-5: var(--info);
+  --sidebar: var(--bg-card);
+  --sidebar-foreground: var(--text-strong);
+  --sidebar-primary: var(--brand-500);
+  --sidebar-primary-foreground: #0b140e;
+  --sidebar-accent: var(--brand-100);
+  --sidebar-accent-foreground: var(--text-strong);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--brand-500);
+  --surface-soft: var(--bg-canvas);
 }
 
 @layer base {

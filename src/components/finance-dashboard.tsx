@@ -72,7 +72,10 @@ import {
 } from "@/lib/page-specs";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { isLiveMoneyModule, LiveMoneyModulePage } from "@/components/live-money-pages";
+import { StatusPill } from "@/components/ui-kit";
 import { AdminsPage } from "@/components/admins-page";
+import { AppShell } from "@/components/app-shell/AppShell";
+import { SuperAdminRedesign } from "@/components/super-admin-dashboard";
 import { financeRepo } from "@/lib/finance-repositories";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { SupabaseSessionGate, useSupabaseSession } from "@/components/supabase-session-gate";
@@ -448,15 +451,6 @@ function AllocationPanel() {
   );
 }
 
-function StatusPill({ status }: { status: DemoTransaction["status"] }) {
-  const styles: Record<DemoTransaction["status"], string> = {
-    Completed: "bg-success/10 text-success",
-    Pending: "bg-warning/10 text-warning",
-    Review: "bg-brand-cyan/15 text-brand-teal",
-    Rejected: "bg-danger/10 text-danger",
-  };
-  return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[9px] font-semibold ${styles[status]}`}><i className="size-1.5 rounded-full bg-current" />{status}</span>;
-}
 
 function TransactionsPanel({ search, title = "Recent transactions" }: { search: string; title?: string }) {
   const rows = demoTransactions.filter((transaction) => transactionMatches(transaction, search));
@@ -812,7 +806,7 @@ export function DashboardOverview() {
       <PageHeading eyebrow={`${displayTime()} · ${roleNames[role]}`} title={descriptions[role].title} subtitle={descriptions[role].subtitle} />
       {!isSupabaseConfigured && <DemoBanner />}
       {role === "super-admin" ? (
-        <SuperAdminOverview search={search} range={range} onRangeChange={setRange} />
+        <SuperAdminRedesign search={search} />
       ) : role === "admin" ? (
         <AdminOverview search={search} range={range} onRangeChange={setRange} />
       ) : (
@@ -832,7 +826,6 @@ export function DashboardShell({ role, children }: { role: DashboardRole; childr
 
 function GatedDashboardShell({ role, children }: { role: DashboardRole; children: ReactNode }) {
   const [search, setSearch] = useState("");
-  const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const { profile } = useSupabaseSession();
   const router = useRouter();
@@ -853,18 +846,17 @@ function GatedDashboardShell({ role, children }: { role: DashboardRole; children
 
   return (
     <DashboardContext.Provider value={{ role, search }}>
-      <div className="min-h-screen bg-background text-foreground">
-        <div className="flex min-h-screen">
-          <DashboardSidebar role={role} pathname={pathname} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
-          <div className="min-w-0 flex-1">
-            <DashboardHeader role={role} search={search} onSearch={setSearch} onMenu={() => setMobileOpen(true)} />
-            <main className="mx-auto w-full max-w-[1640px] space-y-4 px-4 py-5 md:px-6 md:py-6 xl:px-8">
+      <AppShell
+        role={role}
+        pathname={pathname}
+        search={search}
+        onSearch={setSearch}
+      >
+        <main className="mx-auto w-full max-w-[1640px] space-y-4 px-4 py-5 pb-[calc(88px+env(safe-area-inset-bottom))] md:px-6 md:py-6 md:pb-6 xl:px-8">
               {children}
               <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 py-3 text-[9px] text-muted-foreground"><span>© 2026 Zythuna Finance <span className="px-1.5">·</span> Designed for clarity and trust</span><span className="inline-flex items-center gap-1.5"><span className={`size-1.5 rounded-full ${isSupabaseConfigured ? "bg-success" : "bg-brand-cyan"}`} />{isSupabaseConfigured ? "Live Supabase connection" : "Demo mode — sample data"}</span></footer>
-            </main>
-          </div>
-        </div>
-      </div>
+        </main>
+      </AppShell>
     </DashboardContext.Provider>
   );
 }
