@@ -23,12 +23,20 @@ npm run dev
 
 ## Connect Supabase
 
-1. Install the SQL files in [`docs/db/supabase-sql/README.md`](docs/db/supabase-sql/README.md), in the listed order (blocks `01`–`08`). Block `07_api_grants_rls.sql` is the API access fix: if a page reports `permission denied for table ...` (a 403 in the browser), that block was not run. Block `08_access_hardening.sql` replaces block 7's blanket grants with per-table and per-function allow-lists and must always be the last block run.
+1. Install the SQL files in [`docs/db/supabase-sql/README.md`](docs/db/supabase-sql/README.md), in the listed order (blocks `01`–`09`). Block `07_api_grants_rls.sql` is the API access fix: if a page reports `permission denied for table ...` (a 403 in the browser), that block was not run. Block `08_access_hardening.sql` replaces block 7's blanket grants with per-table and per-function allow-lists. Block `09_admins_dynamic.sql` adds the Admins page schema and RPCs and runs last; re-run `08` then `09` whenever `08` is re-run.
 2. Copy `.env.example` to `.env.local` and add the Supabase **Project URL** (`https://<project-ref>.supabase.co`, not the REST URL) and the **anon/publishable** key. Never use `service_role` in this app.
-3. Create the first user in **Supabase Authentication**, then add their user UUID to `public.profiles` with the `super_admin` role, using the SQL in the database installation guide.
+3. Create the first user in **Supabase Authentication**, then add their user UUID to `public.profiles` with the `super_admin` role, using the SQL in the database installation guide. Block `09` then protects that last Super Admin with a trigger.
 4. Restart `npm run dev` and sign in from the app.
 
 The seven Super Admin money pages (`transactions`, `wallets`, `approvals`, `chit`, `emergency`, `zythuna`, and `expenses`) use live Supabase queries and database RPCs. With no environment variables, they show an explicit Demo-mode connection message and no financial fixture rows.
+
+## Super Admin › Admins
+
+`/super-admin/admins` is live against blocks `07`–`09`: a database-backed roster, invite with per-module permission checkboxes, pending-invite revoke/resend, permission editing, suspend/reactivate, remove rights, promote a member, and an audit panel. Every action is a security-definer RPC that re-checks the caller, so a non-Super-Admin gets `42501` even if they open the URL directly; the UI gate is convenience only.
+
+Invitations are claimed by verified matching email: the invitee signs up with the address, confirms it, and the session gate calls `accept_admin_invitation()` once on the next sign-in. Email delivery and Auth bans are optional Edge Functions (see [`docs/edge-functions/send-admin-invite.md`](docs/edge-functions/send-admin-invite.md)); the page works without them.
+
+Requirement mapping, deviations from the PRD, and the manual acceptance test are in [`docs/admins-page.md`](docs/admins-page.md).
 
 ## Deploy to Vercel
 

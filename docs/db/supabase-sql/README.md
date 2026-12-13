@@ -10,8 +10,9 @@ Run these files in the **Supabase SQL Editor**, one complete file at a time, in 
 6. `06_enable_realtime.sql`
 7. `07_api_grants_rls.sql`
 8. `08_access_hardening.sql`
+9. `09_admins_dynamic.sql`
 
-Do not append the verification queries to an installation block. Do not run the verification queries until all eight blocks have completed successfully. The `reconcile_ledger()` RPC is created by block 3.
+Do not append the verification queries to an installation block. Do not run the verification queries until all nine blocks have completed successfully. The `reconcile_ledger()` RPC is created by block 3.
 
 ## Block 7 — the 403 fix
 
@@ -19,7 +20,7 @@ Block 7 adds the `GRANT`s PostgREST needs and keeps row visibility with RLS; a r
 
 Block 7 is deliberately open: `select` on every table and `execute` on every function for every signed-in user. It is correct only while RLS is right on every table and every `SECURITY DEFINER` function validates the caller.
 
-## Block 8 — access hardening (always last)
+## Block 8 — access hardening (runs before block 9)
 
 Block 8 turns block 7's blanket grants into explicit allow-lists:
 
@@ -30,6 +31,49 @@ Block 8 turns block 7's blanket grants into explicit allow-lists:
 - missing caller checks are added to `approval_queue`, `series_inflow_outflow`, `wallet_statement` and `check_emergency_eligibility`.
 
 Re-run block 8 after re-running **any** earlier block. Blocks 2, 4 and 5 redefine objects that block 8 replaced or restricted (wallet view, approval queue, money series, statement). Block 8 ends with a `WARNING` that lists any table without an API read grant — that warning means a migration added a table and nobody gave it an access decision yet.
+
+**Re-run 08 and then 09 whenever you re-run 08.** Block 9 adds `permission_catalog`, `admin_permissions` and `admin_invitations` with their own grants and RPCs; block 8's default-deny would otherwise leave the new objects unreachable.
+
+## Block 9 — Admins page (always last)
+
+Block 9 is the database half of the Super Admin › Admins page:
+
+- `profiles` gains `email`, `status` (`invited` / `active` / `suspended`), `avatar_url`, `suspended_at`, `suspended_reason`, `last_seen_at`;
+- `permission_catalog` is one controlled list of `module.action` keys; `admin_permissions` and `role_permissions` both reference it, so a typo cannot become a permission;
+- `admin_permissions` is authoritative for role `admin`; `role_permissions` rows for `admin` are only the default template for invitations and promotions. Existing admins are backfilled from that template when block 9 runs, so nobody loses access on install;
+- `admin_invitations` allows one pending invite per email, expires after 7 days, and grants access by verified matching email — no service-role key and no Edge Function is required for v1;
+- `current_role_name()` now returns `member` unless the profile is `active`, so suspending someone closes every existing RLS policy on their next request;
+- a trigger refuses to delete or demote the last Super Admin;
+- every write RPC calls `assert_super_admin()` and writes one `audit_logs` row.
+
+### What block 9 deliberately does not do
+
+- **No separate `user_roles` table.** `profiles.role` remains the single role store, because every policy in blocks 4, 5 and 7 already reads it through `current_role_name()`. A second table would let the two disagree.
+- **No email delivery.** `admin_invite()` returns the invitation token; the app can be pointed at an Edge Function later (see `docs/edge-functions/send-admin-invite.md`). Until then the Super Admin contacts the invitee out of band and the invitee signs up with the same email address.
+- **No Supabase Auth ban on suspend.** The database stops all reads and writes immediately. The optional `set-user-ban` Edge Function is documented, not shipped, because it cannot be deployed from this repo.
+- **No Realtime subscription and no CSV export.** Both are PRD priority P2; the list refreshes on demand and after every mutation.
+
+### Verification for block 9
+
+```sql
+-- as a Super Admin
+select * from public.admin_list();
+select public.admin_stats();
+select * from public.admin_permission_catalog() limit 5;
+
+-- as an admin who is not a Super Admin: expect 42501
+select * from public.admin_list();
+
+-- self-protection: expect an error
+select public.admin_set_status(auth.uid(), 'suspended', 'test');
+
+-- every admin action must leave exactly one audit row
+select action, actor_id, entity_type, created_at
+  from public.audit_logs
+ where action like 'admin.%'
+ order by created_at desc
+ limit 10;
+```
 
 ## Verification
 
@@ -48,7 +92,7 @@ select table_name, privilege_type
   from information_schema.role_table_grants
  where table_schema = 'public' and grantee = 'anon';
 
--- expect 43 rows: 42 tables + the wallet_accounts view, each granted on purpose
+-- expect 46 rows: 42 tables + the wallet_accounts view + the 3 tables from block 9
 select count(*) as readable_relations
   from information_schema.role_table_grants
  where table_schema = 'public'
@@ -77,6 +121,21 @@ set role = excluded.role,
 ```
 
 Replace the zeroed UUID with the `id` from the first query. The insert fails with a foreign-key error if the user does not exist in **Authentication → Users**.
+
+Run this **after** block 9, so the `email` and `status` columns exist:
+
+```sql
+insert into public.profiles (id, role, full_name, email, status)
+select u.id, 'super_admin', 'Super Admin', u.email, 'active'
+  from auth.users u
+ where u.email = 'you@example.com'
+on conflict (id) do update
+set role = 'super_admin',
+    status = 'active',
+    email = excluded.email;
+```
+
+The `protect_last_super_admin` trigger from block 9 refuses any later attempt to delete or demote the only Super Admin.
 
 ## Writing money
 

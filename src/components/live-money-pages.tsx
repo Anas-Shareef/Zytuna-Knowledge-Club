@@ -117,20 +117,20 @@ function statValue(value: unknown, money?: boolean) {
   return money ? formatMoney(value, { compact: true }) : String(value);
 }
 
-function StatusBadge({ status }: { status: string | null | undefined }) {
+export function StatusBadge({ status }: { status: string | null | undefined }) {
   const value = status || "Unknown";
   const normalized = value.toLowerCase();
   const color = /completed|approved|active|paid|verified|settled/.test(normalized)
     ? "bg-success/10 text-success"
     : /pending|submitted|review|draft|open/.test(normalized)
       ? "bg-warning/10 text-warning"
-      : /rejected|failed|cancelled|overdue/.test(normalized)
+      : /rejected|failed|cancelled|overdue|suspended/.test(normalized)
         ? "bg-danger/10 text-danger"
         : "bg-muted text-muted-foreground";
   return <span className={`inline-flex rounded-full px-2 py-1 text-[9px] font-semibold ${color}`}>{value.replaceAll("_", " ")}</span>;
 }
 
-function LiveState({ error, scope, demo = false, onRetry, children }: { error?: unknown; scope: string; demo?: boolean; onRetry?: () => void; children?: ReactNode }) {
+export function LiveState({ error, scope, demo = false, onRetry, children }: { error?: unknown; scope: string; demo?: boolean; onRetry?: () => void; children?: ReactNode }) {
   if (!isSupabaseConfigured) {
     if (!demo) return null;
     return (

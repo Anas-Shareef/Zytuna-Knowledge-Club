@@ -72,6 +72,7 @@ import {
 } from "@/lib/page-specs";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { isLiveMoneyModule, LiveMoneyModulePage } from "@/components/live-money-pages";
+import { AdminsPage } from "@/components/admins-page";
 import { financeRepo } from "@/lib/finance-repositories";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { SupabaseSessionGate, useSupabaseSession } from "@/components/supabase-session-gate";
@@ -766,6 +767,9 @@ export function DashboardModulePage({ module }: { module: string }) {
   const { role, search } = useDashboard();
   if (role === "super-admin" && isLiveMoneyModule(module)) {
     return <LiveMoneyModulePage module={module} />;
+  }
+  if (role === "super-admin" && module === "admins") {
+    return <AdminsPage />;
   }
   const spec = getPageSpec(role, module);
 
