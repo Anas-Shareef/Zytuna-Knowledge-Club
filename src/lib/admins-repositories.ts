@@ -32,18 +32,6 @@ export type AdminStats = {
   pending_invites: number;
 };
 
-export type AdminInvitation = {
-  id: string;
-  email: string;
-  full_name: string | null;
-  permissions: string[] | null;
-  status: string;
-  expires_at: string;
-  created_at: string;
-  invited_by_name: string | null;
-  is_expired: boolean;
-};
-
 export type PermissionOption = {
   module: string;
   action: string;
@@ -69,7 +57,7 @@ export type MemberCandidate = {
   total_count: number;
 };
 
-type InviteResult = { invitation_id: string; token: string; expires_at: string };
+type CreateAccountResult = { user_id: string; email: string };
 
 async function rpc<T>(name: string, params: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await requireSupabase().rpc(name, params);
@@ -93,8 +81,6 @@ export const adminRepo = {
 
   stats: () => rpc<AdminStats>("admin_stats"),
 
-  invitations: () => rpc<AdminInvitation[]>("admin_pending_invitations"),
-
   catalog: () => rpc<PermissionOption[]>("admin_permission_catalog"),
 
   activity: (limit = 20) => rpc<AdminActivity[]>("admin_recent_activity", { p_limit: limit }),
@@ -105,18 +91,22 @@ export const adminRepo = {
       p_limit: 20,
     }),
 
-  invite: (input: { email: string; fullName?: string; permissions: string[] }) =>
-    rpc<InviteResult>("admin_invite", {
+  /**
+   * Creates the Auth account and the admin profile in one database
+   * transaction. No email is sent: the caller shares the temporary password.
+   */
+  createAccount: (input: {
+    email: string;
+    fullName?: string;
+    password: string;
+    permissions: string[];
+  }) =>
+    rpc<CreateAccountResult>("admin_create_account", {
       p_email: input.email.trim(),
       p_full_name: input.fullName?.trim() || null,
+      p_password: input.password,
       p_permissions: input.permissions,
     }),
-
-  revokeInvitation: (id: string, reason?: string) =>
-    rpc<boolean>("admin_revoke_invitation", { p_id: id, p_reason: reason ?? null }),
-
-  resendInvitation: (id: string) =>
-    rpc<InviteResult>("admin_resend_invitation", { p_id: id }),
 
   grant: (userId: string, permissions?: string[], reason?: string) =>
     rpc<boolean>("admin_grant", {
@@ -141,10 +131,6 @@ export const adminRepo = {
 
   remove: (userId: string, reason?: string) =>
     rpc<boolean>("admin_remove", { p_user_id: userId, p_reason: reason ?? null }),
-
-  /** Called once after sign-in; returns false when nothing is pending. */
-  acceptInvitation: (token?: string) =>
-    rpc<boolean>("accept_admin_invitation", { p_token: token ?? null }),
 };
 
 /** "wallets.view" → { module: "wallets", action: "view" } */

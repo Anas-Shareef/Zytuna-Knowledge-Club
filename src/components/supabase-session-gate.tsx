@@ -3,11 +3,10 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { Loader2, LogOut, RefreshCw, ShieldAlert } from "lucide-react";
 
@@ -48,7 +47,6 @@ export function useSupabaseSession() {
  * existing demo shell available and the page displays the Demo banner.
  */
 export function SupabaseSessionGate({ children }: { children: ReactNode }) {
-  const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [timedOut, setTimedOut] = useState(false);
@@ -104,31 +102,6 @@ export function SupabaseSessionGate({ children }: { children: ReactNode }) {
     const timer = setTimeout(() => setTimedOut(true), 3_000);
     return () => clearTimeout(timer);
   }, [loading]);
-
-  // Claim a pending admin invitation once per sign-in. The RPC returns false
-  // when nothing is pending, so a failure here is not an error the user needs to
-  // see; the role check below simply keeps them on their current access.
-  const claimedInviteFor = useRef<string | null>(null);
-  useEffect(() => {
-    const userId = session?.user.id;
-    if (!isSupabaseConfigured || !userId) return;
-    if (claimedInviteFor.current === userId) return;
-    claimedInviteFor.current = userId;
-
-    void (async () => {
-      try {
-        const { data, error: claimError } = await requireSupabase().rpc(
-          "accept_admin_invitation",
-          { p_token: null },
-        );
-        if (claimError || data !== true) return;
-        await queryClient.invalidateQueries({ queryKey: ["session", "profile"] });
-        await queryClient.invalidateQueries({ queryKey: ["admin"] });
-      } catch {
-        // Silently ignore: an unclaimed invite is not a broken session.
-      }
-    })();
-  }, [queryClient, session?.user.id]);
 
   const profileQuery = useQuery({
     queryKey: ["session", "profile", session?.user.id],

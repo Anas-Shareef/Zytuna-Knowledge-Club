@@ -5,6 +5,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Loader2,
   Plus,
   RefreshCw,
@@ -19,7 +20,6 @@ import {
   groupPermissions,
   splitPermissionKey,
   titleCaseModule,
-  type AdminInvitation,
   type AdminRow,
   type MemberCandidate,
   type PermissionOption,
@@ -33,20 +33,27 @@ import { LiveState, StatusBadge } from "@/components/live-money-pages";
 /**
  * Super Admin > Admins.
  *
- * Live list, invites, permissions, suspension and removal. Every button calls a
- * security-definer RPC; the database re-checks `is super admin`, refuses
- * self-targeting and protects the last Super Admin, so this file is presentation
- * and query-cache management only.
+ * Adding an admin creates the account immediately: email, name, temporary
+ * password and module permissions. Nothing is emailed, and the service-role key
+ * stays out of the browser — `admin_create_account()` writes the Auth user
+ * inside Postgres. Every button calls a security-definer RPC that re-checks
+ * "is super admin" and refuses self-targeting, so this file is presentation and
+ * query-cache management only.
  */
-
-type Tab = "admins" | "invites";
 
 const STATUS_FILTERS = [
   { value: "", label: "All statuses" },
   { value: "active", label: "Active" },
   { value: "suspended", label: "Suspended" },
-  { value: "invited", label: "Invited" },
 ];
+
+/** Readable temporary password: no 0/O/1/I/l to survive being read aloud. */
+function generatePassword(length = 20) {
+  const alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint32Array(length);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (value) => alphabet[value % alphabet.length]).join("");
+}
 
 function permissionLabels(permissions: string[] | null | undefined) {
   if (!permissions || permissions.length === 0) return ["No access"];
@@ -148,7 +155,14 @@ function PermissionPicker({
   );
 }
 
-function InviteDialog({
+function toggleKey(selected: Set<string>, key: string) {
+  const next = new Set(selected);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}
+
+export function AddAdminDialog({
   catalog,
   onClose,
   onDone,
@@ -160,23 +174,84 @@ function InviteDialog({
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
+  const [password, setPassword] = useState(() => generatePassword());
+  const [showPassword, setShowPassword] = useState(true);
+  const [copied, setCopied] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set(catalog.filter((option) => option.action === "view").map((option) => `${option.module}.${option.action}`)),
   );
 
   const mutation = useMutation({
     mutationFn: () =>
-      adminRepo.invite({ email, fullName, permissions: [...selected] }),
+      adminRepo.createAccount({ email, fullName, password, permissions: [...selected] }),
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["admin"] });
-      onDone(`Invitation created for ${email}. It expires ${formatDate(result.expires_at)}.`);
+      onDone(`${result.email} can sign in now with the temporary password.`);
     },
   });
 
+  const created = mutation.isSuccess;
+
+  if (created) {
+    return (
+      <Dialog
+        title="Account created"
+        description="No email was sent. Share these details securely, then ask them to change the password from Supabase Authentication or a reset email."
+        onClose={onClose}
+      >
+        <div className="space-y-3">
+          <dl className="divide-y divide-border rounded-lg border border-border text-[11px]">
+            <div className="flex items-center justify-between gap-3 px-3 py-2">
+              <dt className="text-muted-foreground">Email</dt>
+              <dd className="truncate font-semibold">{email.trim()}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 px-3 py-2">
+              <dt className="text-muted-foreground">Temporary password</dt>
+              <dd className="flex min-w-0 items-center gap-2">
+                <code className="truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+                  {showPassword ? password : "•".repeat(password.length)}
+                </code>
+                <button
+                  onClick={() => {
+                    if (!navigator.clipboard) return;
+                    void navigator.clipboard.writeText(password).then(() => {
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 2000);
+                    });
+                  }}
+                  className="shrink-0 rounded border border-border p-1"
+                  aria-label="Copy password"
+                >
+                  {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+                </button>
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 px-3 py-2">
+              <dt className="text-muted-foreground">Module access</dt>
+              <dd className="font-semibold">{selected.size === 0 ? "No access" : `${selected.size} permissions`}</dd>
+            </div>
+          </dl>
+          <p className="rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-[10px] text-warning">
+            This password is shown once. If it is lost, set a new one from Supabase → Authentication → Users, or delete the
+            account and add it again.
+          </p>
+          <div className="flex justify-end">
+            <button
+              onClick={onClose}
+              className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog
-      title="Invite an admin"
-      description="The invitation is pending for 7 days. Access is granted automatically the first time this person signs in with a verified email address."
+      title="Add an admin"
+      description="The account is created immediately with the permissions you select. No invitation email is sent."
       onClose={onClose}
     >
       <form
@@ -206,25 +281,57 @@ function InviteDialog({
             className="h-10 rounded-md border border-input bg-background px-3 text-sm font-normal"
           />
         </label>
+        <div className="grid gap-1">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium">
+            <label htmlFor="new-admin-password">Temporary password</label>
+            <span className="flex items-center gap-2 text-[10px] font-normal">
+              <button type="button" onClick={() => setShowPassword((value) => !value)} className="underline">
+                {showPassword ? "Hide" : "Show"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPassword(generatePassword());
+                  setShowPassword(true);
+                }}
+                className="underline"
+              >
+                Regenerate
+              </button>
+            </span>
+          </div>
+          <input
+            id="new-admin-password"
+            required
+            minLength={10}
+            type={showPassword ? "text" : "password"}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            className="h-10 rounded-md border border-input bg-background px-3 font-mono text-sm font-normal"
+          />
+          <span className="text-[10px] font-normal text-muted-foreground">
+            At least 10 characters. It is shown once after saving, so copy it before closing.
+          </span>
+        </div>
         <div>
           <p className="mb-1.5 text-xs font-medium">Module access</p>
           <PermissionPicker
             catalog={catalog}
             selected={selected}
-            onToggle={(key) =>
-              setSelected((current) => {
-                const next = new Set(current);
-                if (next.has(key)) next.delete(key);
-                else next.add(key);
-                return next;
-              })
-            }
+            onToggle={(key) => setSelected((current) => toggleKey(current, key))}
           />
           <p className="mt-1.5 text-[10px] text-muted-foreground">
             {selected.size} permission{selected.size === 1 ? "" : "s"} selected. View-only access is pre-selected.
           </p>
         </div>
-        {mutation.error && <p className="text-xs text-danger">{mutation.error.message}</p>}
+        {mutation.error && (
+          <p className="text-xs text-danger">
+            {mutation.error.message}
+            {mutation.error instanceof FinanceError && mutation.error.kind === "conflict"
+              ? " Promote the existing member instead."
+              : ""}
+          </p>
+        )}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onClose} className="rounded-md border border-border px-3 py-2 text-xs font-semibold">
             Cancel
@@ -233,7 +340,7 @@ function InviteDialog({
             disabled={mutation.isPending}
             className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-60"
           >
-            {mutation.isPending && <Loader2 className="size-3 animate-spin" />}Send invitation
+            {mutation.isPending && <Loader2 className="size-3 animate-spin" />}Create account
           </button>
         </div>
       </form>
@@ -272,14 +379,7 @@ function PermissionsDialog({
         <PermissionPicker
           catalog={catalog}
           selected={selected}
-          onToggle={(key) =>
-            setSelected((current) => {
-              const next = new Set(current);
-              if (next.has(key)) next.delete(key);
-              else next.add(key);
-              return next;
-            })
-          }
+          onToggle={(key) => setSelected((current) => toggleKey(current, key))}
         />
         <label className="grid gap-1 text-xs font-medium">
           Reason (recorded in the audit log)
@@ -389,145 +489,6 @@ function ConfirmAdminAction({
   );
 }
 
-function AdminsTable({
-  rows,
-  loading,
-  currentUserId,
-  onEdit,
-  onConfirm,
-}: {
-  rows: AdminRow[];
-  loading: boolean;
-  currentUserId: string | null;
-  onEdit: (row: AdminRow) => void;
-  onConfirm: (row: AdminRow, kind: "suspend" | "reactivate" | "remove") => void;
-}) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[900px] text-left">
-        <thead>
-          <tr className="border-b border-border bg-muted/40 text-[9px] uppercase tracking-wide text-muted-foreground">
-            <th className="px-4 py-3">Admin</th>
-            <th className="px-4 py-3">Role</th>
-            <th className="px-4 py-3">Status</th>
-            <th className="px-4 py-3">Module access</th>
-            <th className="px-4 py-3">Last sign-in</th>
-            <th className="px-4 py-3">Created</th>
-            <th className="px-4 py-3" />
-          </tr>
-        </thead>
-        <tbody>
-          {loading ? (
-            <tr>
-              <td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">Loading admins…</td>
-            </tr>
-          ) : rows.length === 0 ? (
-            <tr>
-              <td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">
-                No admins match this view. Use “Invite admin” to add the first one.
-              </td>
-            </tr>
-          ) : (
-            rows.map((row) => {
-              const isSelf = row.user_id === currentUserId;
-              const isSuper = row.role === "super_admin";
-              return (
-                <tr key={row.user_id} className="border-b border-border/70 last:border-0">
-                  <td className="px-4 py-3">
-                    <span className="text-[11px] font-semibold">
-                      {row.full_name ?? "Unnamed admin"}
-                      {isSelf && <span className="ml-1.5 rounded bg-brand-cyan/10 px-1.5 py-0.5 text-[8px] font-bold uppercase text-brand-teal">You</span>}
-                    </span>
-                    <span className="mt-0.5 block text-[10px] text-muted-foreground">{row.email ?? "No email on file"}</span>
-                  </td>
-                  <td className="px-4 py-3 text-[10px] capitalize">{row.role.replaceAll("_", " ")}</td>
-                  <td className="px-4 py-3"><StatusBadge status={row.status} /></td>
-                  <td className="px-4 py-3">{isSuper ? <span className="text-[10px] font-medium text-brand-teal">All modules</span> : <PermissionChips permissions={row.permissions} />}</td>
-                  <td className="px-4 py-3 text-[10px] text-muted-foreground">{row.last_sign_in_at ? formatDate(row.last_sign_in_at) : "Never"}</td>
-                  <td className="px-4 py-3 text-[10px] text-muted-foreground">{formatDate(row.created_at)}</td>
-                  <td className="px-4 py-3">
-                    {isSuper ? (
-                      <span className="text-[9px] text-muted-foreground">Protected</span>
-                    ) : (
-                      <div className="flex flex-wrap justify-end gap-2">
-                        <button onClick={() => onEdit(row)} className="text-[10px] font-semibold text-brand-teal hover:underline">Permissions</button>
-                        {row.status === "suspended" ? (
-                          <button onClick={() => onConfirm(row, "reactivate")} className="text-[10px] font-semibold text-success hover:underline">Reactivate</button>
-                        ) : (
-                          <button onClick={() => onConfirm(row, "suspend")} className="text-[10px] font-semibold text-warning hover:underline">Suspend</button>
-                        )}
-                        <button onClick={() => onConfirm(row, "remove")} className="text-[10px] font-semibold text-danger hover:underline">Remove</button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              );
-            })
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function InvitationsTable({
-  rows,
-  loading,
-  onRevoke,
-  onResend,
-  pending,
-}: {
-  rows: AdminInvitation[];
-  loading: boolean;
-  onRevoke: (row: AdminInvitation) => void;
-  onResend: (row: AdminInvitation) => void;
-  pending: boolean;
-}) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[780px] text-left">
-        <thead>
-          <tr className="border-b border-border bg-muted/40 text-[9px] uppercase tracking-wide text-muted-foreground">
-            <th className="px-4 py-3">Email</th>
-            <th className="px-4 py-3">Invited by</th>
-            <th className="px-4 py-3">Module access</th>
-            <th className="px-4 py-3">Expires</th>
-            <th className="px-4 py-3" />
-          </tr>
-        </thead>
-        <tbody>
-          {loading ? (
-            <tr><td colSpan={5} className="px-4 py-10 text-center text-xs text-muted-foreground">Loading invitations…</td></tr>
-          ) : rows.length === 0 ? (
-            <tr><td colSpan={5} className="px-4 py-10 text-center text-xs text-muted-foreground">No pending invitations.</td></tr>
-          ) : (
-            rows.map((row) => (
-              <tr key={row.id} className="border-b border-border/70 last:border-0">
-                <td className="px-4 py-3">
-                  <span className="text-[11px] font-semibold">{row.email}</span>
-                  {row.full_name && <span className="mt-0.5 block text-[10px] text-muted-foreground">{row.full_name}</span>}
-                </td>
-                <td className="px-4 py-3 text-[10px]">{row.invited_by_name ?? "—"}</td>
-                <td className="px-4 py-3"><PermissionChips permissions={row.permissions} /></td>
-                <td className="px-4 py-3 text-[10px] text-muted-foreground">
-                  {formatDate(row.expires_at)}
-                  {row.is_expired && <span className="ml-1 rounded bg-danger/10 px-1.5 py-0.5 text-[9px] font-semibold text-danger">Expired</span>}
-                </td>
-                <td className="px-4 py-3">
-                  <div className="flex justify-end gap-2">
-                    <button disabled={pending} onClick={() => onResend(row)} className="text-[10px] font-semibold text-brand-teal hover:underline disabled:opacity-50">Resend</button>
-                    <button disabled={pending} onClick={() => onRevoke(row)} className="text-[10px] font-semibold text-danger hover:underline disabled:opacity-50">Revoke</button>
-                  </div>
-                </td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 function PromoteMemberDialog({
   onClose,
   onDone,
@@ -577,7 +538,7 @@ function PromoteMemberDialog({
             <p className="px-3 py-6 text-center text-[11px] text-muted-foreground">Loading members…</p>
           ) : (candidates.data ?? []).length === 0 ? (
             <p className="px-3 py-6 text-center text-[11px] text-muted-foreground">
-              No member accounts match. People appear here once they have signed up.
+              No member accounts match. Use “Add admin” to create a new account.
             </p>
           ) : (
             (candidates.data ?? []).map((row) => (
@@ -609,6 +570,87 @@ function PromoteMemberDialog({
   );
 }
 
+function AdminsTable({
+  rows,
+  loading,
+  currentUserId,
+  onEdit,
+  onConfirm,
+}: {
+  rows: AdminRow[];
+  loading: boolean;
+  currentUserId: string | null;
+  onEdit: (row: AdminRow) => void;
+  onConfirm: (row: AdminRow, kind: "suspend" | "reactivate" | "remove") => void;
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[900px] text-left">
+        <thead>
+          <tr className="border-b border-border bg-muted/40 text-[9px] uppercase tracking-wide text-muted-foreground">
+            <th className="px-4 py-3">Admin</th>
+            <th className="px-4 py-3">Role</th>
+            <th className="px-4 py-3">Status</th>
+            <th className="px-4 py-3">Module access</th>
+            <th className="px-4 py-3">Last sign-in</th>
+            <th className="px-4 py-3">Created</th>
+            <th className="px-4 py-3" />
+          </tr>
+        </thead>
+        <tbody>
+          {loading ? (
+            <tr>
+              <td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">Loading admins…</td>
+            </tr>
+          ) : rows.length === 0 ? (
+            <tr>
+              <td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">
+                No admins match this view. Use “Add admin” to create the first one.
+              </td>
+            </tr>
+          ) : (
+            rows.map((row) => {
+              const isSelf = row.user_id === currentUserId;
+              const isSuper = row.role === "super_admin";
+              return (
+                <tr key={row.user_id} className="border-b border-border/70 last:border-0">
+                  <td className="px-4 py-3">
+                    <span className="text-[11px] font-semibold">
+                      {row.full_name ?? "Unnamed admin"}
+                      {isSelf && <span className="ml-1.5 rounded bg-brand-cyan/10 px-1.5 py-0.5 text-[8px] font-bold uppercase text-brand-teal">You</span>}
+                    </span>
+                    <span className="mt-0.5 block text-[10px] text-muted-foreground">{row.email ?? "No email on file"}</span>
+                  </td>
+                  <td className="px-4 py-3 text-[10px] capitalize">{row.role.replaceAll("_", " ")}</td>
+                  <td className="px-4 py-3"><StatusBadge status={row.status} /></td>
+                  <td className="px-4 py-3">{isSuper ? <span className="text-[10px] font-medium text-brand-teal">All modules</span> : <PermissionChips permissions={row.permissions} />}</td>
+                  <td className="px-4 py-3 text-[10px] text-muted-foreground">{row.last_sign_in_at ? formatDate(row.last_sign_in_at) : "Never"}</td>
+                  <td className="px-4 py-3 text-[10px] text-muted-foreground">{formatDate(row.created_at)}</td>
+                  <td className="px-4 py-3">
+                    {isSuper ? (
+                      <span className="text-[9px] text-muted-foreground">Protected</span>
+                    ) : (
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <button onClick={() => onEdit(row)} className="text-[10px] font-semibold text-brand-teal hover:underline">Permissions</button>
+                        {row.status === "suspended" ? (
+                          <button onClick={() => onConfirm(row, "reactivate")} className="text-[10px] font-semibold text-success hover:underline">Reactivate</button>
+                        ) : (
+                          <button onClick={() => onConfirm(row, "suspend")} className="text-[10px] font-semibold text-warning hover:underline">Suspend</button>
+                        )}
+                        <button onClick={() => onConfirm(row, "remove")} className="text-[10px] font-semibold text-danger hover:underline">Remove</button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function Pagination({ page, count, onPage }: { page: number; count: number; onPage: (page: number) => void }) {
   return (
     <div className="flex items-center justify-between border-t border-border px-4 py-2.5 text-[10px] text-muted-foreground">
@@ -617,291 +659,6 @@ function Pagination({ page, count, onPage }: { page: number; count: number; onPa
         <button disabled={page === 0} onClick={() => onPage(page - 1)} className="rounded border border-border p-1 disabled:opacity-40"><ChevronLeft className="size-3" /></button>
         <button disabled={(page + 1) * ADMIN_PAGE_SIZE >= count} onClick={() => onPage(page + 1)} className="rounded border border-border p-1 disabled:opacity-40"><ChevronRight className="size-3" /></button>
       </span>
-    </div>
-  );
-}
-
-export function AdminsPage() {
-  const { session } = useSupabaseSession();
-  const queryClient = useQueryClient();
-  const [tab, setTab] = useState<Tab>("admins");
-  const [page, setPage] = useState(0);
-  const [search, setSearch] = useState("");
-  const deferredSearch = useDeferredValue(search);
-  const [status, setStatus] = useState("");
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [promoteOpen, setPromoteOpen] = useState(false);
-  const [editing, setEditing] = useState<AdminRow | null>(null);
-  const [confirming, setConfirming] = useState<{ row: AdminRow; kind: "suspend" | "reactivate" | "remove" } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const stats = useQuery({
-    queryKey: ["admin", "stats"],
-    queryFn: () => adminRepo.stats(),
-    enabled: isSupabaseConfigured,
-    retry: false,
-  });
-
-  const list = useQuery({
-    queryKey: ["admin", "list", deferredSearch, status, page],
-    queryFn: () => adminRepo.list({ search: deferredSearch, status, page }),
-    enabled: isSupabaseConfigured,
-  });
-
-  const invitations = useQuery({
-    queryKey: ["admin", "invitations"],
-    queryFn: () => adminRepo.invitations(),
-    enabled: isSupabaseConfigured,
-  });
-
-  const catalog = useQuery({
-    queryKey: ["admin", "catalog"],
-    queryFn: () => adminRepo.catalog(),
-    enabled: isSupabaseConfigured,
-    staleTime: 30 * 60_000,
-  });
-
-  const activity = useQuery({
-    queryKey: ["admin", "activity"],
-    queryFn: () => adminRepo.activity(8),
-    enabled: isSupabaseConfigured,
-  });
-
-  const mutation = useMutation({
-    mutationFn: async ({ action, id }: { action: "revoke" | "resend"; id: string }) => {
-      if (action === "revoke") await adminRepo.revokeInvitation(id, "Revoked by Super Admin");
-      else await adminRepo.resendInvitation(id);
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["admin"] });
-      setNotice(null);
-    },
-  });
-
-  const permissionDenied =
-    stats.error instanceof FinanceError ? stats.error.kind === "permission" : false;
-
-  // No Supabase: never render zeroed cards or an empty roster that could be
-  // mistaken for real data. The header plus the demo banner is the whole page.
-  if (!isSupabaseConfigured) {
-    return (
-      <div className="space-y-4">
-        <AdminsHeader
-          onRefresh={() => undefined}
-          onInvite={() => undefined}
-          onPromote={() => undefined}
-          disabled
-        />
-        <LiveState scope="admins" demo />
-      </div>
-    );
-  }
-
-  if (permissionDenied) {
-    return (
-      <div className="space-y-4">
-        <AdminsHeader
-          onRefresh={() => undefined}
-          onInvite={() => undefined}
-          onPromote={() => undefined}
-          disabled
-        />
-        <LiveState
-          error={new FinanceError("Only a Super Admin can open the Admins page.", { kind: "permission" })}
-          scope="admins"
-        />
-      </div>
-    );
-  }
-
-  const loadError = stats.error ?? list.error;
-  if (loadError) {
-    return (
-      <div className="space-y-4">
-        <AdminsHeader
-          onRefresh={() => {
-            void queryClient.invalidateQueries({ queryKey: ["admin"] });
-          }}
-          onInvite={() => setInviteOpen(true)}
-          onPromote={() => setPromoteOpen(true)}
-          disabled={false}
-        />
-        <LiveState
-          error={loadError}
-          scope="admins"
-          onRetry={() => {
-            void stats.refetch();
-            void list.refetch();
-          }}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <AdminsHeader
-        onRefresh={() => {
-          void queryClient.invalidateQueries({ queryKey: ["admin"] });
-        }}
-        onInvite={() => setInviteOpen(true)}
-        onPromote={() => setPromoteOpen(true)}
-        disabled={false}
-      />
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Admins" value={stats.data?.total_admins ?? 0} note={`${stats.data?.super_admins ?? 0} super admin${(stats.data?.super_admins ?? 0) === 1 ? "" : "s"}`} />
-        <StatCard label="Active" value={stats.data?.active_admins ?? 0} note="Can sign in today" />
-        <StatCard label="Suspended" value={stats.data?.suspended_admins ?? 0} note="Access blocked in the database" />
-        <StatCard label="Pending invites" value={stats.data?.pending_invites ?? 0} note="Expire after 7 days" />
-      </div>
-
-      {notice && (
-        <p className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/5 px-3 py-2 text-[11px] text-success">
-          <Check className="size-3.5" /> {notice}
-        </p>
-      )}
-      {mutation.error && (
-        <p className="flex items-center gap-2 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-[11px] text-danger">
-          <AlertCircle className="size-3.5" /> {mutation.error.message}
-        </p>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex rounded-lg border border-border bg-card p-1">
-          <button
-            onClick={() => setTab("admins")}
-            className={`rounded-md px-3 py-1.5 text-[11px] font-semibold ${tab === "admins" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
-          >
-            Admins {count(stats.data?.total_admins)}
-          </button>
-          <button
-            onClick={() => setTab("invites")}
-            className={`rounded-md px-3 py-1.5 text-[11px] font-semibold ${tab === "invites" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
-          >
-            Pending invitations {count(stats.data?.pending_invites)}
-          </button>
-        </div>
-      </div>
-
-      {tab === "admins" ? (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.32fr)]">
-          <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
-            <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-              <label className="flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-md border border-input bg-background px-3 text-xs">
-                <Search className="size-3.5 text-muted-foreground" />
-                <input
-                  value={search}
-                  onChange={(event) => {
-                    setPage(0);
-                    setSearch(event.target.value);
-                  }}
-                  placeholder="Search name or email"
-                  className="w-full bg-transparent outline-none"
-                />
-              </label>
-              <select
-                value={status}
-                onChange={(event) => {
-                  setPage(0);
-                  setStatus(event.target.value);
-                }}
-                className="h-9 rounded-md border border-input bg-background px-2 text-xs"
-              >
-                {STATUS_FILTERS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-            </div>
-            <AdminsTable
-              rows={list.data?.rows ?? []}
-              loading={list.isLoading}
-              currentUserId={session?.user.id ?? null}
-              onEdit={(row) => setEditing(row)}
-              onConfirm={(row, kind) => setConfirming({ row, kind })}
-            />
-            <Pagination page={page} count={list.data?.count ?? 0} onPage={setPage} />
-          </section>
-
-          <section className="rounded-xl border border-border/80 bg-card p-4 shadow-sm">
-            <h2 className="flex items-center gap-1.5 font-heading text-sm font-bold">
-              <ShieldCheck className="size-4 text-brand-teal" /> Recent admin activity
-            </h2>
-            <p className="mt-1 text-[10px] text-muted-foreground">Audit rows written by the admin RPCs.</p>
-            <ul className="mt-3 space-y-2">
-              {(activity.data ?? []).length === 0 ? (
-                <li className="text-[10px] text-muted-foreground">
-                  {activity.isLoading ? "Loading…" : "No admin actions recorded yet."}
-                </li>
-              ) : (
-                (activity.data ?? []).map((row) => (
-                  <li key={row.id} className="border-b border-border/60 pb-2 text-[10px] last:border-0">
-                    <span className="font-semibold">{row.action.replaceAll(".", " · ")}</span>
-                    <span className="block text-muted-foreground">
-                      {row.actor_name ?? "System"} · {formatDate(row.created_at)}
-                    </span>
-                  </li>
-                ))
-              )}
-            </ul>
-          </section>
-        </div>
-      ) : (
-        <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
-          <div className="flex items-center justify-between border-b border-border px-4 py-3">
-            <p className="text-[11px] text-muted-foreground">
-              Invitations are matched by email when the person signs in after verifying it.
-            </p>
-            <button
-              onClick={() => {
-                void invitations.refetch();
-              }}
-              className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-brand-teal"
-            >
-              <RefreshCw className="size-3" /> Refresh
-            </button>
-          </div>
-          <InvitationsTable
-            rows={invitations.data ?? []}
-            loading={invitations.isLoading}
-            pending={mutation.isPending}
-            onRevoke={(row) => mutation.mutate({ action: "revoke", id: row.id })}
-            onResend={(row) => mutation.mutate({ action: "resend", id: row.id })}
-          />
-        </section>
-      )}
-
-      {inviteOpen && catalog.data && (
-        <InviteDialog
-          catalog={catalog.data}
-          onClose={() => setInviteOpen(false)}
-          onDone={(message) => {
-            setInviteOpen(false);
-            setNotice(message);
-            setTab("invites");
-          }}
-        />
-      )}
-      {promoteOpen && (
-        <PromoteMemberDialog
-          onClose={() => setPromoteOpen(false)}
-          onDone={(message) => {
-            setPromoteOpen(false);
-            setNotice(message);
-            setTab("admins");
-          }}
-        />
-      )}
-      {editing && catalog.data && (
-        <PermissionsDialog row={editing} catalog={catalog.data} onClose={() => setEditing(null)} />
-      )}
-      {confirming && (
-        <ConfirmAdminAction
-          row={confirming.row}
-          kind={confirming.kind}
-          onClose={() => setConfirming(null)}
-        />
-      )}
     </div>
   );
 }
@@ -916,18 +673,14 @@ function StatCard({ label, value, note }: { label: string; value: number; note: 
   );
 }
 
-function count(value: number | undefined) {
-  return value === undefined ? "" : <span className="ml-1 opacity-70">{value}</span>;
-}
-
 function AdminsHeader({
   onRefresh,
-  onInvite,
+  onAdd,
   onPromote,
   disabled,
 }: {
   onRefresh: () => void;
-  onInvite: () => void;
+  onAdd: () => void;
   onPromote: () => void;
   disabled: boolean;
 }) {
@@ -937,7 +690,7 @@ function AdminsHeader({
         <p className="mb-1 text-[9px] font-semibold uppercase tracking-[0.15em] text-brand-teal">Live Super Admin</p>
         <h1 className="font-heading text-[26px] font-extrabold tracking-tight">Admins</h1>
         <p className="mt-1 max-w-2xl text-[11px] text-muted-foreground">
-          Invite admins, scope them to the modules they need, and suspend access without deleting anyone.
+          Create admin accounts, scope them to the modules they need, and suspend access without deleting anyone.
           Every action is enforced in Postgres and written to the audit log.
         </p>
       </div>
@@ -957,13 +710,209 @@ function AdminsHeader({
           <UserPlus className="size-3.5" /> Promote member
         </button>
         <button
-          onClick={onInvite}
+          onClick={onAdd}
           disabled={disabled}
           className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
         >
-          <Plus className="size-3.5" /> Invite admin
+          <Plus className="size-3.5" /> Add admin
         </button>
       </div>
     </header>
+  );
+}
+
+export function AdminsPage() {
+  const { session } = useSupabaseSession();
+  const queryClient = useQueryClient();
+  const [page, setPage] = useState(0);
+  const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
+  const [status, setStatus] = useState("");
+  const [addOpen, setAddOpen] = useState(false);
+  const [promoteOpen, setPromoteOpen] = useState(false);
+  const [editing, setEditing] = useState<AdminRow | null>(null);
+  const [confirming, setConfirming] = useState<{ row: AdminRow; kind: "suspend" | "reactivate" | "remove" } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const stats = useQuery({
+    queryKey: ["admin", "stats"],
+    queryFn: () => adminRepo.stats(),
+    enabled: isSupabaseConfigured,
+    retry: false,
+  });
+
+  const list = useQuery({
+    queryKey: ["admin", "list", deferredSearch, status, page],
+    queryFn: () => adminRepo.list({ search: deferredSearch, status, page }),
+    enabled: isSupabaseConfigured,
+  });
+
+  const catalog = useQuery({
+    queryKey: ["admin", "catalog"],
+    queryFn: () => adminRepo.catalog(),
+    enabled: isSupabaseConfigured,
+    staleTime: 30 * 60_000,
+  });
+
+  const activity = useQuery({
+    queryKey: ["admin", "activity"],
+    queryFn: () => adminRepo.activity(8),
+    enabled: isSupabaseConfigured,
+  });
+
+  const refreshAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ["admin"] });
+  };
+
+  // No Supabase: never render zeroed cards or an empty roster that could be
+  // mistaken for real data. The header plus the demo banner is the whole page.
+  if (!isSupabaseConfigured) {
+    return (
+      <div className="space-y-4">
+        <AdminsHeader onRefresh={() => undefined} onAdd={() => undefined} onPromote={() => undefined} disabled />
+        <LiveState scope="admins" demo />
+      </div>
+    );
+  }
+
+  const permissionDenied = stats.error instanceof FinanceError && stats.error.kind === "permission";
+  if (permissionDenied) {
+    return (
+      <div className="space-y-4">
+        <AdminsHeader onRefresh={() => undefined} onAdd={() => undefined} onPromote={() => undefined} disabled />
+        <LiveState
+          error={new FinanceError("Only a Super Admin can open the Admins page.", { kind: "permission" })}
+          scope="admins"
+        />
+      </div>
+    );
+  }
+
+  const loadError = stats.error ?? list.error;
+  if (loadError) {
+    return (
+      <div className="space-y-4">
+        <AdminsHeader onRefresh={refreshAll} onAdd={() => setAddOpen(true)} onPromote={() => setPromoteOpen(true)} disabled={false} />
+        <LiveState
+          error={loadError}
+          scope="admins"
+          onRetry={() => {
+            void stats.refetch();
+            void list.refetch();
+          }}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <AdminsHeader
+        onRefresh={refreshAll}
+        onAdd={() => setAddOpen(true)}
+        onPromote={() => setPromoteOpen(true)}
+        disabled={false}
+      />
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Admins" value={stats.data?.total_admins ?? 0} note="Admin and reviewer accounts" />
+        <StatCard label="Active" value={stats.data?.active_admins ?? 0} note="Can sign in today" />
+        <StatCard label="Suspended" value={stats.data?.suspended_admins ?? 0} note="Access blocked in the database" />
+        <StatCard label="Super admins" value={stats.data?.super_admins ?? 0} note="Implicit full access" />
+      </div>
+
+      {notice && (
+        <p className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/5 px-3 py-2 text-[11px] text-success">
+          <Check className="size-3.5" /> {notice}
+        </p>
+      )}
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.32fr)]">
+        <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
+          <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+            <label className="flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-md border border-input bg-background px-3 text-xs">
+              <Search className="size-3.5 text-muted-foreground" />
+              <input
+                value={search}
+                onChange={(event) => {
+                  setPage(0);
+                  setSearch(event.target.value);
+                }}
+                placeholder="Search name or email"
+                className="w-full bg-transparent outline-none"
+              />
+            </label>
+            <select
+              value={status}
+              onChange={(event) => {
+                setPage(0);
+                setStatus(event.target.value);
+              }}
+              className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+            >
+              {STATUS_FILTERS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </div>
+          <AdminsTable
+            rows={list.data?.rows ?? []}
+            loading={list.isLoading}
+            currentUserId={session?.user.id ?? null}
+            onEdit={(row) => setEditing(row)}
+            onConfirm={(row, kind) => setConfirming({ row, kind })}
+          />
+          <Pagination page={page} count={list.data?.count ?? 0} onPage={setPage} />
+        </section>
+
+        <section className="rounded-xl border border-border/80 bg-card p-4 shadow-sm">
+          <h2 className="flex items-center gap-1.5 font-heading text-sm font-bold">
+            <ShieldCheck className="size-4 text-brand-teal" /> Recent admin activity
+          </h2>
+          <p className="mt-1 text-[10px] text-muted-foreground">Audit rows written by the admin RPCs.</p>
+          <ul className="mt-3 space-y-2">
+            {(activity.data ?? []).length === 0 ? (
+              <li className="text-[10px] text-muted-foreground">
+                {activity.isLoading ? "Loading…" : "No admin actions recorded yet."}
+              </li>
+            ) : (
+              (activity.data ?? []).map((row) => (
+                <li key={row.id} className="border-b border-border/60 pb-2 text-[10px] last:border-0">
+                  <span className="font-semibold">{row.action.replaceAll(".", " · ")}</span>
+                  <span className="block text-muted-foreground">
+                    {row.actor_name ?? "System"} · {formatDate(row.created_at)}
+                  </span>
+                </li>
+              ))
+            )}
+          </ul>
+        </section>
+      </div>
+
+      {addOpen && catalog.data && (
+        <AddAdminDialog
+          catalog={catalog.data}
+          onClose={() => setAddOpen(false)}
+          onDone={(message) => {
+            setNotice(message);
+          }}
+        />
+      )}
+      {promoteOpen && (
+        <PromoteMemberDialog
+          onClose={() => setPromoteOpen(false)}
+          onDone={(message) => {
+            setPromoteOpen(false);
+            setNotice(message);
+          }}
+        />
+      )}
+      {editing && catalog.data && (
+        <PermissionsDialog row={editing} catalog={catalog.data} onClose={() => setEditing(null)} />
+      )}
+      {confirming && (
+        <ConfirmAdminAction row={confirming.row} kind={confirming.kind} onClose={() => setConfirming(null)} />
+      )}
+    </div>
   );
 }

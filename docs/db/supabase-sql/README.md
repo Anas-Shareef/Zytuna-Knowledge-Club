@@ -11,8 +11,9 @@ Run these files in the **Supabase SQL Editor**, one complete file at a time, in 
 7. `07_api_grants_rls.sql`
 8. `08_access_hardening.sql`
 9. `09_admins_dynamic.sql`
+10. `10_admin_accounts.sql`
 
-Do not append the verification queries to an installation block. Do not run the verification queries until all nine blocks have completed successfully. The `reconcile_ledger()` RPC is created by block 3.
+Do not append the verification queries to an installation block. Do not run the verification queries until all ten blocks have completed successfully. The `reconcile_ledger()` RPC is created by block 3.
 
 ## Block 7 — the 403 fix
 
@@ -32,16 +33,16 @@ Block 8 turns block 7's blanket grants into explicit allow-lists:
 
 Re-run block 8 after re-running **any** earlier block. Blocks 2, 4 and 5 redefine objects that block 8 replaced or restricted (wallet view, approval queue, money series, statement). Block 8 ends with a `WARNING` that lists any table without an API read grant — that warning means a migration added a table and nobody gave it an access decision yet.
 
-**Re-run 08 and then 09 whenever you re-run 08.** Block 9 adds `permission_catalog`, `admin_permissions` and `admin_invitations` with their own grants and RPCs; block 8's default-deny would otherwise leave the new objects unreachable.
+**Re-run 08, then 09, then 10 whenever you re-run 08.** Block 9 adds `permission_catalog`, `admin_permissions` and `admin_invitations` with their own grants and RPCs, and block 10 adds account creation; block 8's default-deny would otherwise leave the new objects unreachable.
 
-## Block 9 — Admins page (always last)
+## Block 9 — Admins page (runs before block 10)
 
 Block 9 is the database half of the Super Admin › Admins page:
 
 - `profiles` gains `email`, `status` (`invited` / `active` / `suspended`), `avatar_url`, `suspended_at`, `suspended_reason`, `last_seen_at`;
 - `permission_catalog` is one controlled list of `module.action` keys; `admin_permissions` and `role_permissions` both reference it, so a typo cannot become a permission;
 - `admin_permissions` is authoritative for role `admin`; `role_permissions` rows for `admin` are only the default template for invitations and promotions. Existing admins are backfilled from that template when block 9 runs, so nobody loses access on install;
-- `admin_invitations` allows one pending invite per email, expires after 7 days, and grants access by verified matching email — no service-role key and no Edge Function is required for v1;
+- `admin_invitations` exists for a future email-invite flow, but the page does not use it and block 10 closes its RPCs;
 - `current_role_name()` now returns `member` unless the profile is `active`, so suspending someone closes every existing RLS policy on their next request;
 - a trigger refuses to delete or demote the last Super Admin;
 - every write RPC calls `assert_super_admin()` and writes one `audit_logs` row.
@@ -49,7 +50,7 @@ Block 9 is the database half of the Super Admin › Admins page:
 ### What block 9 deliberately does not do
 
 - **No separate `user_roles` table.** `profiles.role` remains the single role store, because every policy in blocks 4, 5 and 7 already reads it through `current_role_name()`. A second table would let the two disagree.
-- **No email delivery.** `admin_invite()` returns the invitation token; the app can be pointed at an Edge Function later (see `docs/edge-functions/send-admin-invite.md`). Until then the Super Admin contacts the invitee out of band and the invitee signs up with the same email address.
+- **No email delivery.** Block 10 ends the invitation flow entirely: accounts are created directly.
 - **No Supabase Auth ban on suspend.** The database stops all reads and writes immediately. The optional `set-user-ban` Edge Function is documented, not shipped, because it cannot be deployed from this repo.
 - **No Realtime subscription and no CSV export.** Both are PRD priority P2; the list refreshes on demand and after every mutation.
 
@@ -73,6 +74,52 @@ select action, actor_id, entity_type, created_at
  where action like 'admin.%'
  order by created_at desc
  limit 10;
+```
+
+## Block 10 — creating admin accounts (always last)
+
+The Admins page creates accounts instead of inviting them: email, name, temporary
+password and permissions, and the account can sign in immediately.
+
+Creating an Auth user normally needs the service-role key or the Admin API, and the
+service-role key must never reach the browser. `admin_create_account()` therefore
+does the whole job inside Postgres, in one transaction, as a Super Admin only:
+
+1. `assert_super_admin()`;
+2. insert the `auth.users` row with a bcrypt password (`pgcrypto`, cost 10) and a
+   confirmed email, reusing the `instance_id` already used by the project;
+3. insert the matching `auth.identities` row for the `email` provider;
+4. upsert `public.profiles` as `admin` / `active` and replace `admin_permissions`;
+5. write one `audit_logs` row (`admin.create_account`).
+
+Block 10 also **revokes** the block 9 invitation RPCs (`admin_invite`,
+`admin_revoke_invitation`, `admin_resend_invitation`, `admin_pending_invitations`,
+`accept_admin_invitation`) because nothing calls them any more. The tables stay, so
+the flow can be re-granted if email invitations ever come back. Prefer
+`docs/edge-functions/optional-functions.md` if you would rather use Supabase's Admin API.
+
+**Trade-off, stated plainly:** writing to `auth.users` from SQL is not the
+officially recommended path (supabase-js `auth.admin.createUser` is). It is what
+keeps the service-role key out of the browser and avoids a deploy step. If a
+version of GoTrue rejects the insert, the function fails loudly and rolls back —
+no half-created account — and the Admin API path in the Edge Function doc is the
+fallback.
+
+### Verification for block 10
+
+```sql
+-- as a Super Admin, with a throwaway password
+select public.admin_create_account(
+  'test.admin@example.com', 'Test Admin', 'Temp-Passw0rd-123',
+  array['members.view', 'reports.view']
+);
+
+select id, email, email_confirmed_at, aud, role, left(encrypted_password, 7)
+  from auth.users where lower(email) = 'test.admin@example.com';
+-- expect email_confirmed_at set and left(...) = '$2a$10$'
+
+-- sign in as that account, then clean up
+delete from auth.users where lower(email) = 'test.admin@example.com';
 ```
 
 ## Verification
