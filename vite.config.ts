@@ -20,6 +20,7 @@ export default defineConfig({
   // Pin nodejs22.x because Vercel discontinued nodejs20.x for custom functions.
   nitro: {
     preset: "vercel",
+    noExternals: true,
     vercel: {
       functions: {
         runtime: "nodejs22.x",
