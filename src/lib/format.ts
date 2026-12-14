@@ -1,3 +1,5 @@
+import { parseDateOrNull, safeFormatDate, safeFormatDateTime } from "@/lib/date";
+
 /**
  * Single source of truth for currency, number, and date formatting.
  *
@@ -102,32 +104,14 @@ export function percentChange(
 export function formatDateIN(
   value: string | number | Date | null | undefined,
 ): string {
-  if (!value) return "—";
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  return new Intl.DateTimeFormat("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(date);
+  return safeFormatDate(value, "—");
 }
 
 /** Date and time, e.g. 13 Dec 2026, 04:35 pm. */
 export function formatDateTimeIN(
   value: string | number | Date | null | undefined,
 ): string {
-  if (!value) return "—";
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  return new Intl.DateTimeFormat("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
+  return safeFormatDateTime(value, "—");
 }
 
 /** Relative age for approval queues; flags anything older than a day. */
@@ -137,10 +121,8 @@ export function formatRelativeAge(
   label: string;
   isOver24h: boolean;
 } {
-  if (!value) return { label: "Recently", isOver24h: false };
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime()))
-    return { label: "Recently", isOver24h: false };
+  const date = parseDateOrNull(value);
+  if (!date) return { label: "Recently", isOver24h: false };
   const diffMs = Math.max(0, Date.now() - date.getTime());
   const minutes = Math.floor(diffMs / 60_000);
   const hours = Math.floor(minutes / 60);

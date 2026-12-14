@@ -288,6 +288,7 @@ export function ReportsPage() {
   const [selectedCode, setSelectedCode] = useState("trial_balance");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [rangeError, setRangeError] = useState<string | null>(null);
   const [reportData, setReportData] = useState<ReportResult | null>(null);
 
   const catalogQuery = useQuery({
@@ -303,15 +304,37 @@ export function ReportsPage() {
   });
 
   const runMutation = useMutation({
-    mutationFn: (code: string) =>
-      financeRepo.runReport({
+    mutationFn: (code: string) => {
+      if (fromDate && toDate && fromDate > toDate) {
+        throw new Error("Start date must be on or before end date.");
+      }
+      return financeRepo.runReport({
         code,
         from: fromDate || null,
         to: toDate || null,
-      }),
-    onSuccess: (res) => setReportData(res),
-    onError: (err) => toast.error(toFinanceError(err).message),
+      });
+    },
+    onSuccess: (res) => {
+      setRangeError(null);
+      setReportData(res);
+    },
+    onError: (err) => {
+      const msg = err instanceof Error && err.message.includes("Start date")
+        ? err.message
+        : toFinanceError(err).message;
+      if (msg.includes("Start date")) setRangeError(msg);
+      toast.error(msg);
+    },
   });
+
+  const triggerRun = (code: string) => {
+    if (fromDate && toDate && fromDate > toDate) {
+      setRangeError("Start date must be on or before end date.");
+      return;
+    }
+    setRangeError(null);
+    runMutation.mutate(code);
+  };
 
   const reconcileMutation = useMutation({
     mutationFn: financeRepo.reconcileLedger,
@@ -388,7 +411,7 @@ export function ReportsPage() {
                   type="button"
                   onClick={() => {
                     setSelectedCode(item.code);
-                    runMutation.mutate(item.code);
+                    triggerRun(item.code);
                   }}
                   className="zk-card w-full text-left transition"
                   style={{
@@ -422,13 +445,18 @@ export function ReportsPage() {
               </label>
               <button
                 type="button"
-                onClick={() => runMutation.mutate(selectedCode)}
+                onClick={() => triggerRun(selectedCode)}
                 disabled={runMutation.isPending}
                 className="zk-btn zk-btn-primary zk-btn-sm"
               >
                 {runMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
                 Run report
               </button>
+              {rangeError ? (
+                <p role="alert" className="w-full text-[12px] font-medium" style={{ color: "var(--danger)" }}>
+                  {rangeError}
+                </p>
+              ) : null}
             </div>
 
             <section className="zk-card overflow-hidden p-0">
@@ -456,6 +484,28 @@ export function ReportsPage() {
                   {Array.from({ length: 5 }).map((_, idx) => (
                     <div key={idx} className="zk-skeleton h-8 w-full" />
                   ))}
+                </div>
+              ) : runMutation.error ? (
+                <div className="p-5">
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] p-4"
+                    style={{ background: "var(--danger-bg)", color: "var(--danger)" }}
+                  >
+                    <div>
+                      <p className="text-[13.5px] font-semibold">Unable to run report</p>
+                      <p className="mt-0.5 text-[12.5px]">
+                        {rangeError ?? toFinanceError(runMutation.error).message}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => triggerRun(selectedCode)}
+                      className="zk-btn zk-btn-secondary zk-btn-sm"
+                    >
+                      Retry
+                    </button>
+                  </div>
                 </div>
               ) : !reportData || reportData.rows.length === 0 ? (
                 <div className="p-6">

@@ -37,4 +37,22 @@ describe("App routing", () => {
 
     expect(router.matchRoutes(path).at(-1)?.routeId).not.toBe(rootRouteId);
   });
+
+  it.each([
+    "/login",
+    "/member/signup",
+    "/signup",
+    "/forgot-password",
+    "/reset-password",
+    "/accept-invite",
+    "/pending-approval",
+    "/suspended",
+    "/style-guide",
+    "/superadmin",
+    "/superadmin/zythuna",
+  ])("matches public/redirect route at %s", (path) => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+
+    expect(router.matchRoutes(path).at(-1)?.routeId).not.toBe(rootRouteId);
+  });
 });

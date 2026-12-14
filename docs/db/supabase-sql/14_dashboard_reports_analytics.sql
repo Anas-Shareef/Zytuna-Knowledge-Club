@@ -335,6 +335,22 @@ declare
 begin
   perform public.assert_permission('reports', 'view');
 
+  if coalesce(trim(p_code), '') = '' or p_code not in (
+    'trial_balance', 'fund_summary', 'member_wallets',
+    'chit_cycles', 'emergency_loans', 'expense_ledger'
+  ) then
+    raise exception 'Unknown report code %', coalesce(p_code, '<empty>') using errcode = '22023';
+  end if;
+
+  if p_from is not null and p_to is not null then
+    if p_from > p_to then
+      raise exception 'Start date must be on or before end date' using errcode = '22023';
+    end if;
+    if (p_to - p_from) > 1827 then
+      raise exception 'Date range cannot exceed 5 years (1827 days)' using errcode = '22023';
+    end if;
+  end if;
+
   case p_code
     when 'trial_balance' then
       v_cols := array['Code','Account','Kind','Normal','Debits (₹)','Credits (₹)','Net Balance (₹)'];

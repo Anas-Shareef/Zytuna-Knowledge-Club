@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { Component, useMemo, useState, type ErrorInfo, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -24,6 +24,12 @@ import { toast } from "sonner";
 import { AreaTrendChart } from "@/components/charts";
 import { ChitGroupDetailPanel, CreateChitGroupDialog } from "@/components/chit-spin-panel";
 import { EmptyState, PageHeader, StatCard, StatusPill } from "@/components/ui-kit";
+import {
+  isMalformedDateValue,
+  logMalformedDateOnce,
+  parseDateOrNull,
+  safeFormatDateTime,
+} from "@/lib/date";
 import { describeFinanceError, FinanceError, toFinanceError } from "@/lib/finance-errors";
 import {
   financeRepo,
@@ -174,7 +180,7 @@ export function LiveState({
         style={{ background: "var(--brand-50)", borderColor: "var(--brand-500)" }}
       >
         <p className="text-[14px] font-semibold" style={{ color: "var(--ink-900)" }}>
-          Demo mode — Supabase is not connected
+          Supabase is not connected
         </p>
         <p className="mt-1 text-[12.5px]" style={{ color: "var(--ink-500)" }}>
           Add <code className="font-mono">VITE_SUPABASE_URL</code> and{" "}
@@ -239,13 +245,21 @@ function InflowChart({ module }: { module: ModuleKey }) {
   });
   const points = useMemo(
     () =>
-      (query.data ?? []).map((row) => ({
-        label: new Intl.DateTimeFormat("en-IN", { month: "short", year: "2-digit" }).format(
-          new Date(row.bucket),
-        ),
-        primary: Number(paise(row.inflow_paise) / 100n),
-        secondary: Number(paise(row.outflow_paise) / 100n),
-      })),
+      (query.data ?? []).map((row) => {
+        const parsed = parseDateOrNull(row.bucket);
+        const label = parsed
+          ? new Intl.DateTimeFormat("en-IN", {
+              timeZone: "Asia/Kolkata",
+              month: "short",
+              year: "2-digit",
+            }).format(parsed)
+          : String(row.bucket || "—");
+        return {
+          label,
+          primary: Number(paise(row.inflow_paise) / 100n),
+          secondary: Number(paise(row.outflow_paise) / 100n),
+        };
+      }),
     [query.data],
   );
 
@@ -750,7 +764,64 @@ function TransactionsSection({
   );
 }
 
-function WalletsTable({ page, onPage }: { page: number; onPage: (page: number) => void }) {
+class RowErrorBoundary extends Component<
+  { colSpan: number; rowId: string; children: ReactNode },
+  { hasError: boolean }
+> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[table] Row render failed", { rowId: this.props.rowId, error, info });
+  }
+
+  override render() {
+    if (this.state.hasError) {
+      return (
+        <tr>
+          <td colSpan={this.props.colSpan} className="text-[12px]" style={{ color: "var(--ink-500)" }}>
+            Record unavailable — malformed row data ({this.props.rowId.slice(0, 8)}).
+          </td>
+        </tr>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function SafeDateCell({
+  value,
+  table,
+  id,
+  column,
+}: {
+  value: string | null | undefined;
+  table: string;
+  id: string;
+  column: string;
+}) {
+  const formatted = safeFormatDateTime(value, "—");
+  const malformed = isMalformedDateValue(value);
+  if (malformed) {
+    logMalformedDateOnce({ table, id, column, rawValue: value });
+  }
+  if (formatted === "—") {
+    return (
+      <span className="inline-flex flex-col" style={{ color: "var(--ink-500)" }}>
+        <span>—</span>
+        <span className="text-[10.5px]" style={{ color: "var(--ink-400)" }}>
+          Date unavailable
+        </span>
+      </span>
+    );
+  }
+  return <span style={{ color: "var(--ink-500)" }}>{formatted}</span>;
+}
+
+export function WalletsTable({ page, onPage }: { page: number; onPage: (page: number) => void }) {
   const queryClient = useQueryClient();
   const [adjustTarget, setAdjustTarget] = useState<{ memberId: string; name: string } | null>(null);
   const [bucket, setBucket] = useState<"available" | "pending" | "locked">("available");
@@ -812,54 +883,68 @@ function WalletsTable({ page, onPage }: { page: number; onPage: (page: number) =
             </thead>
             <tbody>
               {query.isLoading ? (
-                <tr>
-                  <td colSpan={8} className="py-10 text-center" style={{ color: "var(--ink-500)" }}>
-                    Loading wallets…
-                  </td>
-                </tr>
+                Array.from({ length: 5 }).map((_, idx) => (
+                  <tr key={idx}>
+                    <td colSpan={8}>
+                      <div className="zk-skeleton h-8 w-full" />
+                    </td>
+                  </tr>
+                ))
               ) : query.data?.rows.length ? (
                 query.data.rows.map((row) => {
                   const isFrozen = row.wallet_status === "frozen";
                   return (
-                    <tr key={row.member_id}>
-                      <td>
-                        <p className="font-semibold">{row.full_name}</p>
-                        <p className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>{row.phone ?? ""}</p>
-                      </td>
-                      <td className="font-semibold tabular-nums">{formatMoney(row.available_paise)}</td>
-                      <td className="tabular-nums">{formatMoney(row.pending_paise)}</td>
-                      <td className="tabular-nums">{formatMoney(row.locked_paise)}</td>
-                      <td className="tabular-nums">{formatMoney(row.withdrawn_paise)}</td>
-                      <td><StatusBadge status={row.wallet_status} /></td>
-                      <td style={{ color: "var(--ink-500)" }}>{formatDate(row.last_activity_at)}</td>
-                      <td className="text-right">
-                        <div className="inline-flex gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setAdjustTarget({ memberId: row.member_id, name: row.full_name })}
-                            className="zk-btn zk-btn-secondary zk-btn-sm"
-                            style={{ height: 28, fontSize: 11.5 }}
-                          >
-                            <SlidersHorizontal size={12} /> Adjust
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => freezeMutation.mutate({ memberId: row.member_id, freeze: !isFrozen })}
-                            className="zk-btn zk-btn-ghost zk-btn-sm"
-                            style={{ height: 28, fontSize: 11.5, color: isFrozen ? "var(--success)" : "var(--warning)" }}
-                          >
-                            {isFrozen ? <Unlock size={12} /> : <Lock size={12} />}
-                            {isFrozen ? "Unfreeze" : "Freeze"}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                    <RowErrorBoundary key={row.member_id} colSpan={8} rowId={row.member_id}>
+                      <tr>
+                        <td>
+                          <p className="font-semibold">{row.full_name}</p>
+                          <p className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>{row.phone ?? ""}</p>
+                        </td>
+                        <td className="font-semibold tabular-nums">{formatMoney(row.available_paise)}</td>
+                        <td className="tabular-nums">{formatMoney(row.pending_paise)}</td>
+                        <td className="tabular-nums">{formatMoney(row.locked_paise)}</td>
+                        <td className="tabular-nums">{formatMoney(row.withdrawn_paise)}</td>
+                        <td><StatusBadge status={row.wallet_status} /></td>
+                        <td>
+                          <SafeDateCell
+                            value={row.last_activity_at}
+                            table="wallet_accounts"
+                            id={row.member_id}
+                            column="last_activity_at"
+                          />
+                        </td>
+                        <td className="text-right">
+                          <div className="inline-flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setAdjustTarget({ memberId: row.member_id, name: row.full_name })}
+                              className="zk-btn zk-btn-secondary zk-btn-sm"
+                              style={{ height: 28, fontSize: 11.5 }}
+                            >
+                              <SlidersHorizontal size={12} /> Adjust
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => freezeMutation.mutate({ memberId: row.member_id, freeze: !isFrozen })}
+                              className="zk-btn zk-btn-ghost zk-btn-sm"
+                              style={{ height: 28, fontSize: 11.5, color: isFrozen ? "var(--success)" : "var(--warning)" }}
+                            >
+                              {isFrozen ? <Unlock size={12} /> : <Lock size={12} />}
+                              {isFrozen ? "Unfreeze" : "Freeze"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    </RowErrorBoundary>
                   );
                 })
               ) : (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center" style={{ color: "var(--ink-500)" }}>
-                    No wallets have been created yet.
+                  <td colSpan={8} className="p-6">
+                    <EmptyState
+                      title="No wallets yet"
+                      message="Wallets appear here once members are approved or top up their balances."
+                    />
                   </td>
                 </tr>
               )}

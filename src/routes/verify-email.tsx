@@ -1,7 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { VerifyEmailPage } from "@/components/auth/AuthPages";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/verify-email")({
-  head: () => ({ meta: [{ title: "Zytuna — Verify Email" }] }),
-  component: VerifyEmailPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/pending-approval" as never, replace: true });
+  },
 });

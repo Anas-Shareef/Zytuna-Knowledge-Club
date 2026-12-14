@@ -36,7 +36,7 @@ type MemberRow = {
   email: string | null;
   phone: string | null;
   status: MemberStatus;
-  joined_at: string;
+  joined_at: string | null;
   last_sign_in_at: string | null;
   notes?: string | null;
   rejection_reason?: string | null;
@@ -166,7 +166,7 @@ export function MembersPage() {
           email: (item.email as string | null) ?? null,
           phone: (item.phone as string | null) ?? null,
           status: item.status === "inactive" ? "inactive" : "approved",
-          joined_at: String(item.joined_at ?? new Date().toISOString()),
+          joined_at: item.joined_at ? String(item.joined_at) : null,
           last_sign_in_at: null,
         }));
         return { rows: mapped, count: count ?? 0 };

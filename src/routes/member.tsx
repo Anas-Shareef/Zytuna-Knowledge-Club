@@ -1,4 +1,4 @@
-import { Outlet, createFileRoute } from "@tanstack/react-router";
+import { Outlet, createFileRoute, useRouterState } from "@tanstack/react-router";
 
 import { DashboardShell } from "@/components/finance-dashboard";
 
@@ -8,6 +8,10 @@ export const Route = createFileRoute("/member")({
 });
 
 function MemberLayout() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (pathname === "/member/signup") {
+    return <Outlet />;
+  }
   return (
     <DashboardShell role="member">
       <Outlet />

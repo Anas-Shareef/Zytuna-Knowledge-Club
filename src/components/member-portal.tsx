@@ -31,6 +31,7 @@ import { LiveState } from "@/components/live-money-pages";
 import { useSupabaseSession } from "@/components/supabase-session-gate";
 import { NotificationsPage } from "@/components/system-pages";
 import { EmptyState, PageHeader, StatCard, StatusPill } from "@/components/ui-kit";
+import { parseDateOrNull } from "@/lib/date";
 import { toFinanceError } from "@/lib/finance-errors";
 import {
   financeRepo,
@@ -89,8 +90,8 @@ function ChitDueCard({
   nowMs: number;
   onPay: (due: ChitDueRow) => void;
 }) {
-  const dueAtMs = new Date(due.due_at).getTime();
-  const secondsLeft = Math.max(0, Math.floor((dueAtMs - nowMs) / 1000));
+  const dueAtMs = parseDateOrNull(due.due_at)?.getTime() ?? 0;
+  const secondsLeft = dueAtMs > 0 ? Math.max(0, Math.floor((dueAtMs - nowMs) / 1000)) : 0;
 
   // Client-side flip to expired immediately at deadline without waiting for reload
   const effectiveState =

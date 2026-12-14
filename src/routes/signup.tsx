@@ -1,7 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { SignupPage } from "@/components/auth/AuthPages";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/signup")({
-  head: () => ({ meta: [{ title: "Zytuna — Create Member Account" }] }),
-  component: SignupPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/member/signup" as never, replace: true });
+  },
 });

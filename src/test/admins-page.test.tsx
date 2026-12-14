@@ -29,7 +29,7 @@ describe("AdminsPage", () => {
 
     expect(screen.getByRole("heading", { name: "Admins" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Add admin/i })).toBeInTheDocument();
-    expect(screen.getByText(/Demo mode/i)).toBeInTheDocument();
+    expect(screen.getByText(/Supabase is not connected/i)).toBeInTheDocument();
     expect(screen.queryByText(/Loading admins/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/0 admins/i)).not.toBeInTheDocument();
   });

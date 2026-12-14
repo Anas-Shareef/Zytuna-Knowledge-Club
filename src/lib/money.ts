@@ -1,3 +1,5 @@
+import { safeFormatDateTime } from "@/lib/date";
+
 /** Money is always represented as integer paise in storage and transport. */
 export function paise(value: unknown): bigint {
   if (typeof value === "bigint") return value;
@@ -33,11 +35,6 @@ export function rupeesToPaise(input: string): bigint {
   return BigInt(whole ?? "0") * 100n + BigInt((decimal ?? "").padEnd(2, "0") || "0");
 }
 
-export function formatDate(value: string | null | undefined) {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Asia/Kolkata",
-  }).format(new Date(value));
+export function formatDate(value: string | number | Date | null | undefined) {
+  return safeFormatDateTime(value, "—");
 }

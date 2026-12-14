@@ -16,7 +16,15 @@ export const roleRoutes: Record<DashboardRole, "/super-admin" | "/admin" | "/mem
 
 export type AccountRole = "super_admin" | "admin" | "reviewer" | "member";
 export type AccountStatus = "active" | "suspended" | "invited";
-export type MemberApprovalStatus = "approved" | "pending" | "rejected" | "suspended" | "inactive" | null;
+export type MemberApprovalStatus =
+  | "approved"
+  | "active"
+  | "pending"
+  | "pending_approval"
+  | "rejected"
+  | "suspended"
+  | "inactive"
+  | null;
 
 export type UserContext = {
   user_id: string;
@@ -32,14 +40,16 @@ export type UserContext = {
 };
 
 export function routeForAccountContext(ctx: UserContext): string {
-  if (ctx.account_status === "suspended") {
+  if (ctx.account_status === "suspended" || ctx.member_status === "suspended") {
     return "/suspended";
   }
   if (ctx.primary_role === "super_admin") return "/super-admin";
   if (ctx.primary_role === "admin" || ctx.primary_role === "reviewer") return "/admin";
-  if (ctx.member_status === "suspended") return "/suspended";
-  if (ctx.member_status === "pending") return "/pending-approval";
+  if (ctx.member_status === "pending" || ctx.member_status === "pending_approval") {
+    return "/pending-approval";
+  }
   if (ctx.member_status === "rejected") return "/pending-approval?status=rejected";
+  if (ctx.member_status === "inactive") return "/pending-approval?status=inactive";
   return "/member";
 }
 

@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { StatusPill } from "@/components/ui-kit";
 import { fetchMyContext, routeForAccountContext } from "@/lib/auth-context";
+import { safeFormatDateTime } from "@/lib/date";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 
 function passwordScore(password: string): { score: number; label: string } {
@@ -232,7 +233,7 @@ export function LoginPage() {
         {tab === "member" ? (
           <>
             New to Zytuna Knowledge Club?{" "}
-            <Link to={"/signup" as never} className="font-semibold hover:underline" style={{ color: "var(--brand-700)" }}>
+            <Link to={"/member/signup" as never} className="font-semibold hover:underline" style={{ color: "var(--brand-700)" }}>
               Create member account
             </Link>
           </>
@@ -291,7 +292,6 @@ export function SignupPage() {
           full_name: fullName.trim(),
           phone: phone.trim(),
         },
-        emailRedirectTo: `${window.location.origin}/login`,
       },
     });
 
@@ -300,15 +300,21 @@ export function SignupPage() {
       setError(signUpError.message);
       return;
     }
-    window.sessionStorage.setItem("zytuna_pending_email", email.trim());
-    void router.navigate({ to: "/verify-email" as never });
+    try {
+      window.sessionStorage.setItem("zytuna_pending_email", email.trim());
+      window.sessionStorage.setItem("zytuna_pending_submitted_at", new Date().toISOString());
+    } catch {
+      /* ignore storage errors */
+    }
+    toast.success("Registration submitted. An administrator will review your membership.");
+    void router.navigate({ to: "/pending-approval" as never, replace: true });
   };
 
   return (
     <AuthLayout
       eyebrow="Member Registration"
       title="Join Zytuna"
-      subtitle="Register as a club member. Your membership enters approval review once email is verified."
+      subtitle="Register as a club member. An administrator will review and approve your membership."
     >
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
@@ -677,13 +683,14 @@ export function AcceptInvitePage() {
       return;
     }
 
-    if (token) {
-      const { error: inviteError } = await supabase.rpc("accept_admin_invitation", { p_token: token });
-      if (inviteError) {
-        setSubmitting(false);
-        setError(inviteError.message || "This invitation link is invalid, expired, or has been revoked.");
-        return;
-      }
+    const { error: inviteError } = await supabase.rpc(
+      "accept_admin_invitation",
+      token ? { p_token: token } : {},
+    );
+    if (inviteError) {
+      setSubmitting(false);
+      setError(inviteError.message || "This invitation link is invalid, expired, or has been revoked.");
+      return;
     }
 
     setSubmitting(false);
@@ -749,21 +756,27 @@ export function PendingApprovalPage() {
   const router = useRouter();
   const [checking, setChecking] = useState(false);
   const [memberNo, setMemberNo] = useState<string>("Pending assignment");
+  const [submittedAt, setSubmittedAt] = useState<string | null>(null);
   const [rejectedReason, setRejectedReason] = useState<string | null>(null);
-  const [isRejected, setIsRejected] = useState(false);
+  const [statusVariant, setStatusVariant] = useState<"pending" | "rejected" | "inactive">("pending");
 
   const checkStatus = async () => {
     if (!isSupabaseConfigured || !supabase) return;
     setChecking(true);
     const { data } = await supabase.auth.getSession();
     if (data.session?.user) {
+      if (data.session.user.created_at) {
+        setSubmittedAt(data.session.user.created_at);
+      }
       const ctx = await fetchMyContext(data.session.user.id, data.session.user.email ?? null);
       if (ctx) {
         if (ctx.member_number) setMemberNo(ctx.member_number);
         if (ctx.member_status === "rejected") {
-          setIsRejected(true);
+          setStatusVariant("rejected");
           setRejectedReason(ctx.rejection_reason);
-        } else if (ctx.member_status !== "pending") {
+        } else if (ctx.member_status === "inactive") {
+          setStatusVariant("inactive");
+        } else if (ctx.member_status !== "pending" && ctx.member_status !== "pending_approval") {
           void router.navigate({ to: routeForAccountContext(ctx) as never, replace: true });
         }
       }
@@ -773,7 +786,15 @@ export function PendingApprovalPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("status") === "rejected") setIsRejected(true);
+    const statusParam = params.get("status");
+    if (statusParam === "rejected") setStatusVariant("rejected");
+    if (statusParam === "inactive") setStatusVariant("inactive");
+    try {
+      const stored = window.sessionStorage.getItem("zytuna_pending_submitted_at");
+      if (stored) setSubmittedAt(stored);
+    } catch {
+      /* ignore storage errors */
+    }
     void checkStatus();
   }, []);
 
@@ -787,14 +808,25 @@ export function PendingApprovalPage() {
     }
   };
 
+  const isRejected = statusVariant === "rejected";
+  const isInactive = statusVariant === "inactive";
+
   return (
     <AuthLayout
-      eyebrow={isRejected ? "Application Status" : "Membership Review"}
-      title={isRejected ? "Application not approved" : "Waiting for approval"}
+      eyebrow={isRejected ? "Application Status" : isInactive ? "Membership Status" : "Membership Review"}
+      title={
+        isRejected
+          ? "Application not approved"
+          : isInactive
+            ? "Membership inactive"
+            : "Waiting for approval"
+      }
       subtitle={
         isRejected
           ? "Your Zytuna membership request was declined by a club administrator."
-          : "An administrator is reviewing your Zytuna Knowledge Club registration."
+          : isInactive
+            ? "Your Zytuna membership is currently inactive and read-only."
+            : "Your registration has been submitted. An administrator is reviewing your Zytuna Knowledge Club membership."
       }
     >
       <div
@@ -809,11 +841,21 @@ export function PendingApprovalPage() {
             {memberNo}
           </span>
         </div>
+        {submittedAt ? (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px]" style={{ color: "var(--ink-500)" }}>
+              Submitted
+            </span>
+            <span className="text-[12.5px] font-medium" style={{ color: "var(--ink-900)" }}>
+              {safeFormatDateTime(submittedAt)}
+            </span>
+          </div>
+        ) : null}
         <div className="flex items-center justify-between gap-2">
           <span className="text-[12px]" style={{ color: "var(--ink-500)" }}>
             Status
           </span>
-          <StatusPill status={isRejected ? "rejected" : "pending"} />
+          <StatusPill status={statusVariant} />
         </div>
         {isRejected && rejectedReason ? (
           <div className="pt-2 text-[12.5px]" style={{ borderTop: "1px solid var(--divider)", color: "var(--danger)" }}>
@@ -823,7 +865,7 @@ export function PendingApprovalPage() {
       </div>
 
       <div className="mt-5 flex flex-col gap-2.5">
-        {!isRejected ? (
+        {!isRejected && !isInactive ? (
           <button type="button" onClick={checkStatus} disabled={checking} className="zk-btn zk-btn-primary w-full">
             {checking ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
             Check again
