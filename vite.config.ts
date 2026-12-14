@@ -17,5 +17,13 @@ export default defineConfig({
     server: { entry: "server" },
   },
   // Target Vercel for production builds (the default preset is cloudflare-module).
-  nitro: { preset: "vercel" },
+  // Pin nodejs22.x because Vercel discontinued nodejs20.x for custom functions.
+  nitro: {
+    preset: "vercel",
+    vercel: {
+      functions: {
+        runtime: "nodejs22.x",
+      },
+    },
+  } as Exclude<NonNullable<Parameters<typeof defineConfig>[0]>["nitro"], undefined>,
 });
