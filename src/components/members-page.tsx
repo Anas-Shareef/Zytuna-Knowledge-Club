@@ -9,6 +9,7 @@ import {
   Loader2,
   RefreshCw,
   Search,
+  Upload,
   UserCheck,
   UserPlus,
   Users,
@@ -21,7 +22,8 @@ import { toast } from "sonner";
 import { LiveState } from "@/components/live-money-pages";
 import { EmptyState, PageHeader, StatCard, StatusPill } from "@/components/ui-kit";
 import { toFinanceError } from "@/lib/finance-errors";
-import { formatDateIN } from "@/lib/format";
+import { financeRepo, type JsonRecord } from "@/lib/finance-repositories";
+import { formatDateIN, formatDateTimeIN, formatPaise } from "@/lib/format";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 
 type MemberStatus = "pending" | "approved" | "suspended" | "rejected" | "inactive";
@@ -94,6 +96,9 @@ export function MembersPage() {
   const [page, setPage] = useState(0);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [drawerMember, setDrawerMember] = useState<MemberRow | null>(null);
+  const [drawerTab, setDrawerTab] = useState<"profile" | "funds" | "transactions" | "activity">("profile");
+  const [importOpen, setImportOpen] = useState(false);
+  const [csvText, setCsvText] = useState("full_name,email,phone\n");
   const [notesDraft, setNotesDraft] = useState("");
   const [rejectTarget, setRejectTarget] = useState<MemberRow | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -219,6 +224,33 @@ export function MembersPage() {
     onError: (err) => toast.error(toFinanceError(err).message),
   });
 
+  const detailQuery = useQuery({
+    queryKey: ["members", "detail", drawerMember?.id],
+    enabled: isSupabaseConfigured && Boolean(drawerMember?.id),
+    queryFn: () => financeRepo.memberDetailBundle(drawerMember!.id),
+  });
+
+  const importMutation = useMutation({
+    mutationFn: () => {
+      const lines = csvText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const dataLines = lines[0]?.toLowerCase().includes("full_name") ? lines.slice(1) : lines;
+      const rows = dataLines.map((line) => {
+        const [full_name = "", email = "", phone = ""] = line.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+        return { full_name, email, phone };
+      });
+      return financeRepo.memberImportBatch("members-import.csv", rows);
+    },
+    onSuccess: (res) => {
+      toast.success(`Imported ${String(res["ok"] ?? 0)} members (${String(res["failed"] ?? 0)} failed).`);
+      setImportOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["members"] });
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
   const sortedRows = useMemo(() => {
     const rows = listQuery.data?.rows ?? [];
     return [...rows].sort((a, b) => {
@@ -261,6 +293,13 @@ export function MembersPage() {
         }
         actions={
           <>
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="zk-btn zk-btn-secondary zk-btn-sm"
+            >
+              <Upload size={14} /> Import CSV
+            </button>
             <button
               type="button"
               onClick={() => void queryClient.invalidateQueries({ queryKey: ["members"] })}
@@ -625,54 +664,161 @@ export function MembersPage() {
                 </span>
               </div>
 
-              <dl
-                className="divide-y rounded-[12px] text-[13px]"
-                style={{ border: "1px solid var(--border)" }}
-              >
-                <div className="flex justify-between gap-3 px-3.5 py-2.5">
-                  <dt style={{ color: "var(--ink-500)" }}>Email</dt>
-                  <dd className="font-medium" style={{ color: "var(--ink-900)" }}>
-                    {drawerMember.email ?? "—"}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-3 px-3.5 py-2.5">
-                  <dt style={{ color: "var(--ink-500)" }}>Phone</dt>
-                  <dd className="font-medium" style={{ color: "var(--ink-900)" }}>
-                    {drawerMember.phone ?? "—"}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-3 px-3.5 py-2.5">
-                  <dt style={{ color: "var(--ink-500)" }}>Last sign-in</dt>
-                  <dd className="font-medium" style={{ color: "var(--ink-900)" }}>
-                    {drawerMember.last_sign_in_at
-                      ? formatDateIN(drawerMember.last_sign_in_at)
-                      : "Never"}
-                  </dd>
-                </div>
-              </dl>
-
-              <div className="space-y-2">
-                <label className="grid gap-1.5 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
-                  Internal notes
-                  <textarea
-                    value={notesDraft}
-                    onChange={(event) => setNotesDraft(event.target.value)}
-                    placeholder="Add review or onboarding notes..."
-                    className="zk-textarea"
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    notesMutation.mutate({ id: drawerMember.id, notes: notesDraft })
-                  }
-                  disabled={notesMutation.isPending}
-                  className="zk-btn zk-btn-secondary zk-btn-sm"
-                >
-                  {notesMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : null}
-                  Save notes
-                </button>
+              <div className="flex flex-wrap gap-1 rounded-[10px] p-1" style={{ background: "var(--surface-muted)", border: "1px solid var(--border)" }}>
+                {(
+                  [
+                    ["profile", "Profile"],
+                    ["funds", "Wallet & Funds"],
+                    ["transactions", "Transactions"],
+                    ["activity", "Activity"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setDrawerTab(key)}
+                    className="flex-1 rounded-[8px] px-2 py-1 text-[11.5px] font-semibold transition"
+                    style={{
+                      background: drawerTab === key ? "var(--surface)" : "transparent",
+                      color: drawerTab === key ? "var(--brand-800)" : "var(--ink-500)",
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
+
+              {drawerTab === "profile" ? (
+                <>
+                  <dl
+                    className="divide-y rounded-[12px] text-[13px]"
+                    style={{ border: "1px solid var(--border)" }}
+                  >
+                    <div className="flex justify-between gap-3 px-3.5 py-2.5">
+                      <dt style={{ color: "var(--ink-500)" }}>Email</dt>
+                      <dd className="font-medium" style={{ color: "var(--ink-900)" }}>
+                        {drawerMember.email ?? "—"}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-3 px-3.5 py-2.5">
+                      <dt style={{ color: "var(--ink-500)" }}>Phone</dt>
+                      <dd className="font-medium" style={{ color: "var(--ink-900)" }}>
+                        {drawerMember.phone ?? "—"}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-3 px-3.5 py-2.5">
+                      <dt style={{ color: "var(--ink-500)" }}>Last sign-in</dt>
+                      <dd className="font-medium" style={{ color: "var(--ink-900)" }}>
+                        {drawerMember.last_sign_in_at
+                          ? formatDateIN(drawerMember.last_sign_in_at)
+                          : "Never"}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="space-y-2">
+                    <label className="grid gap-1.5 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
+                      Internal notes
+                      <textarea
+                        value={notesDraft}
+                        onChange={(event) => setNotesDraft(event.target.value)}
+                        placeholder="Add review or onboarding notes..."
+                        className="zk-textarea"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        notesMutation.mutate({ id: drawerMember.id, notes: notesDraft })
+                      }
+                      disabled={notesMutation.isPending}
+                      className="zk-btn zk-btn-secondary zk-btn-sm"
+                    >
+                      {notesMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : null}
+                      Save notes
+                    </button>
+                  </div>
+                </>
+              ) : drawerTab === "funds" ? (
+                <div className="space-y-3 text-[12.5px]">
+                  <div className="rounded-[12px] p-3.5" style={{ border: "1px solid var(--border)", background: "var(--brand-50)" }}>
+                    <p className="zk-overline" style={{ color: "var(--brand-800)" }}>Wallet Buckets</p>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <div>
+                        <span style={{ color: "var(--ink-500)" }}>Available</span>
+                        <p className="font-bold" style={{ color: "var(--ink-900)" }}>
+                          {formatPaise(Number((detailQuery.data?.["wallet"] as JsonRecord | undefined)?.["available_paise"] ?? 0))}
+                        </p>
+                      </div>
+                      <div>
+                        <span style={{ color: "var(--ink-500)" }}>Pending</span>
+                        <p className="font-bold" style={{ color: "var(--ink-900)" }}>
+                          {formatPaise(Number((detailQuery.data?.["wallet"] as JsonRecord | undefined)?.["pending_paise"] ?? 0))}
+                        </p>
+                      </div>
+                      <div>
+                        <span style={{ color: "var(--ink-500)" }}>Locked</span>
+                        <p className="font-bold" style={{ color: "var(--ink-900)" }}>
+                          {formatPaise(Number((detailQuery.data?.["wallet"] as JsonRecord | undefined)?.["locked_paise"] ?? 0))}
+                        </p>
+                      </div>
+                      <div>
+                        <span style={{ color: "var(--ink-500)" }}>Zytuna Total</span>
+                        <p className="font-bold" style={{ color: "var(--ink-900)" }}>
+                          {formatPaise(Number(detailQuery.data?.["zythuna_total_paise"] ?? 0))}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="rounded-[12px] p-3.5" style={{ border: "1px solid var(--border)" }}>
+                    <p className="font-semibold" style={{ color: "var(--ink-900)" }}>Chit Groups</p>
+                    {((detailQuery.data?.["chit_groups"] as JsonRecord[]) ?? []).length === 0 ? (
+                      <p className="mt-1 text-[12px]" style={{ color: "var(--ink-500)" }}>Not enrolled in any chit group.</p>
+                    ) : (
+                      <ul className="mt-2 space-y-1.5">
+                        {((detailQuery.data?.["chit_groups"] as JsonRecord[]) ?? []).map((g) => (
+                          <li key={String(g["group_id"])} className="flex justify-between">
+                            <span>{String(g["group_name"])} (#{String(g["ticket_no"])})</span>
+                            <span>{g["is_prized"] ? `Prized C${String(g["prize_cycle_no"])}` : "Active"}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              ) : drawerTab === "transactions" ? (
+                <div className="space-y-2 text-[12px]">
+                  {((detailQuery.data?.["transactions"] as JsonRecord[]) ?? []).length === 0 ? (
+                    <EmptyState title="No transactions" message="No ledger transactions recorded for this member yet." />
+                  ) : (
+                    ((detailQuery.data?.["transactions"] as JsonRecord[]) ?? []).map((t) => (
+                      <div key={String(t["transaction_id"])} className="flex items-center justify-between gap-2 rounded-[10px] p-2.5" style={{ border: "1px solid var(--border)" }}>
+                        <div>
+                          <p className="font-semibold" style={{ color: "var(--ink-900)" }}>{String(t["category"])}</p>
+                          <p style={{ color: "var(--ink-500)" }}>{String(t["reference"])} · {formatDateIN(String(t["created_at"]))}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-semibold tabular-nums">{formatPaise(Number(t["amount_paise"] ?? 0))}</p>
+                          <StatusPill status={String(t["status"])} />
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2 text-[12px]">
+                  {((detailQuery.data?.["activity"] as JsonRecord[]) ?? []).length === 0 ? (
+                    <EmptyState title="No audit activity" message="Changes to this member record will appear here." />
+                  ) : (
+                    ((detailQuery.data?.["activity"] as JsonRecord[]) ?? []).map((a) => (
+                      <div key={String(a["id"])} className="rounded-[10px] p-2.5" style={{ background: "var(--surface-muted)" }}>
+                        <p className="font-mono font-semibold" style={{ color: "var(--ink-900)" }}>{String(a["action"])}</p>
+                        <p style={{ color: "var(--ink-500)" }}>{formatDateTimeIN(String(a["created_at"]))}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="mt-6 flex flex-wrap gap-2 pt-4" style={{ borderTop: "1px solid var(--divider)" }}>
@@ -813,6 +959,49 @@ export function MembersPage() {
               >
                 {statusMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : null}
                 Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {importOpen ? (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-sm"
+          style={{ background: "var(--overlay)" }}
+          onMouseDown={() => setImportOpen(false)}
+        >
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Import members CSV"
+            className="zk-card w-full max-w-lg p-6"
+          >
+            <h2 className="text-[18px] font-semibold" style={{ color: "var(--ink-900)" }}>
+              Import Members (CSV)
+            </h2>
+            <p className="mt-1 text-[12px]" style={{ color: "var(--ink-500)" }}>
+              Paste CSV rows with columns: <code className="font-mono">full_name,email,phone</code>. Logged via <code className="font-mono">import_jobs</code>.
+            </p>
+            <textarea
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
+              rows={7}
+              className="zk-textarea mt-3 font-mono text-[12px]"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setImportOpen(false)} className="zk-btn zk-btn-secondary">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={importMutation.isPending}
+                onClick={() => importMutation.mutate()}
+                className="zk-btn zk-btn-primary"
+              >
+                {importMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                Run Import
               </button>
             </div>
           </div>

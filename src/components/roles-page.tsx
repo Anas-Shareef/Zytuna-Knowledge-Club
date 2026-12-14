@@ -20,7 +20,7 @@ import { toFinanceError } from "@/lib/finance-errors";
 import { formatDateTimeIN } from "@/lib/format";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 
-type RoleKey = "super_admin" | "admin" | "member";
+type RoleKey = "super_admin" | "admin" | "reviewer" | "member";
 
 type RoleCardMeta = {
   role: RoleKey;
@@ -60,7 +60,7 @@ const FALLBACK_CATALOG: PermissionOption[] = [
 
 export function RolesPage() {
   const queryClient = useQueryClient();
-  const [selectedRole, setSelectedRole] = useState<RoleKey>("admin");
+  const [selectedRole, setSelectedRole] = useState<RoleKey>("reviewer");
   const [draftPermissions, setDraftPermissions] = useState<Set<string>>(new Set());
   const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -88,13 +88,13 @@ export function RolesPage() {
           .limit(10),
       ]);
 
-      const counts: Record<RoleKey, number> = { super_admin: 0, admin: 0, member: 0 };
+      const counts: Record<RoleKey, number> = { super_admin: 0, admin: 0, reviewer: 0, member: 0 };
       for (const row of profilesRes.data ?? []) {
         const role = String(row.role) as RoleKey;
         if (role in counts) counts[role] += 1;
       }
 
-      const rolePerms: Record<RoleKey, string[]> = { super_admin: [], admin: [], member: [] };
+      const rolePerms: Record<RoleKey, string[]> = { super_admin: [], admin: [], reviewer: [], member: [] };
       for (const rp of rpRes.data ?? []) {
         const r = String(rp.role) as RoleKey;
         if (r in rolePerms) {
@@ -117,13 +117,20 @@ export function RolesPage() {
           {
             role: "admin",
             title: "Admin",
-            description: "Default permissions template for invited and promoted admins.",
+            description: "Per-person permissions managed on the Admins page.",
             userCount: counts.admin,
+            locked: true,
+          },
+          {
+            role: "reviewer",
+            title: "Reviewer",
+            description: "Operational reviewer permissions for queues and verifications.",
+            userCount: counts.reviewer,
           },
           {
             role: "member",
             title: "Member",
-            description: "Self-service balances, loan schedule, and requests.",
+            description: "Self-service balances, chit dues, and requests.",
             userCount: counts.member,
           },
         ],
@@ -210,7 +217,7 @@ export function RolesPage() {
   const catalog = overviewQuery.data?.catalog ?? FALLBACK_CATALOG;
   const groups = groupPermissions(catalog);
   const currentRoleMeta = roles.find((r) => r.role === selectedRole);
-  const isLocked = selectedRole === "super_admin" || Boolean(currentRoleMeta?.locked);
+  const isLocked = selectedRole === "super_admin" || selectedRole === "admin" || Boolean(currentRoleMeta?.locked);
 
   return (
     <div className="space-y-5 pb-16">
@@ -293,9 +300,15 @@ export function RolesPage() {
               </h2>
             </div>
             {isLocked ? (
-              <span className="zk-pill zk-pill-neutral">
-                <Lock size={11} /> Implicit full access — cannot be edited
-              </span>
+              selectedRole === "admin" ? (
+                <Link to={"/super-admin/admins" as never} className="zk-btn zk-btn-secondary zk-btn-sm">
+                  <Lock size={11} /> Manage per person on Admins page
+                </Link>
+              ) : (
+                <span className="zk-pill zk-pill-neutral">
+                  <Lock size={11} /> Implicit full access — cannot be edited
+                </span>
+              )
             ) : (
               <span className="text-[12px]" style={{ color: "var(--ink-500)" }}>
                 {draftPermissions.size} of {catalog.length} enabled

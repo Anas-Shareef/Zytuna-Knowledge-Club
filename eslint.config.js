@@ -29,7 +29,18 @@ export default tseslint.config(
               message:
                 "TanStack Start does not use the Next.js `server-only` package. Rename the module to `*.server.ts` or mark it with `@tanstack/react-start/server-only`.",
             },
+            {
+              name: "@/lib/finance-demo-data",
+              message: "Demo fixtures are forbidden outside tests. Query live Supabase RPCs instead.",
+            },
           ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "Identifier[name=/^DEMO_/]",
+          message: "DEMO_* constants are forbidden. Use live Supabase data.",
         },
       ],
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
@@ -42,6 +53,10 @@ export default tseslint.config(
     rules: {
       "no-restricted-syntax": [
         "error",
+        {
+          selector: "Identifier[name=/^DEMO_/]",
+          message: "DEMO_* constants are forbidden. Use live Supabase data.",
+        },
         {
           selector: "Literal[value=/^#[0-9a-fA-F]{3,8}$/]",
           message: "Use CSS design tokens from src/styles/tokens.css instead of raw hex colors.",

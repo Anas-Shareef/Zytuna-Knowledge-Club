@@ -12,6 +12,14 @@ Run these files in the **Supabase SQL Editor**, one complete file at a time, in 
 8. `08_access_hardening.sql`
 9. `09_admins_dynamic.sql`
 10. `10_admin_accounts.sql`
+11. `11_auth_context_roles_member_flow.sql`
+12. `13_chit_schedule_draws_push.sql`
+13. `14_dashboard_reports_analytics.sql`
+14. `15_notifications_settings_audit.sql`
+15. `16_admin_member_scopes.sql`
+16. `17_roles_overview.sql`
+
+(`12_data_census.sql` is a read-only check you can run at any time; `dev_seed.sql` is strictly for dev/staging projects.)
 
 Do not append the verification queries to an installation block. Do not run the verification queries until all ten blocks have completed successfully. The `reconcile_ledger()` RPC is created by block 3.
 

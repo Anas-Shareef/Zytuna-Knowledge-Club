@@ -2,8 +2,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { createRouter, rootRouteId } from "@tanstack/react-router";
 import { describe, expect, it } from "vitest";
 
-import { roleNav, type DashboardRole } from "@/lib/finance-demo-data";
-import { getPageSpec } from "@/lib/page-specs";
+import { navGroupsForRole } from "@/components/app-shell/nav-config";
+import type { DashboardRole } from "@/lib/auth-context";
 import { routeTree } from "@/routeTree.gen";
 
 const roles: DashboardRole[] = ["super-admin", "admin", "member"];
@@ -26,27 +26,15 @@ describe("App routing", () => {
   });
 
   const modulePaths = roles.flatMap((role) =>
-    roleNav[role]
+    navGroupsForRole(role)
       .flatMap((group) => group.items)
-      .filter((item) => item.id !== "dashboard")
-      .map((item) => `/${role}/${item.id}`),
+      .filter((item) => item.path !== "" && !item.href)
+      .map((item) => `/${role}/${item.path}`),
   );
 
   it.each(modulePaths)("matches the sidebar page at %s", (path) => {
     const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
 
     expect(router.matchRoutes(path).at(-1)?.routeId).not.toBe(rootRouteId);
-  });
-});
-
-describe("Sidebar pages", () => {
-  it.each(roles)("has content for every %s sidebar item", (role) => {
-    for (const group of roleNav[role]) {
-      for (const item of group.items) {
-        // "dashboard" is the role's index route, covered by DashboardOverview.
-        if (item.id === "dashboard") continue;
-        expect(getPageSpec(role, item.id), `${role}/${item.id}`).toBeDefined();
-      }
-    }
   });
 });

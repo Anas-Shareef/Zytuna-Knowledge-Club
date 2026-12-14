@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { Drawer as DrawerPrimitive } from "vaul";
 import {
   ArrowRight,
@@ -22,19 +23,19 @@ import {
 } from "lucide-react";
 
 import { BrandLogo, BrandWatermark } from "@/components/brand-logo";
+import { roleNames, roleRoutes, type DashboardRole } from "@/lib/auth-context";
+import { financeRepo, type NavBadges } from "@/lib/finance-repositories";
 import { applyTheme, readStoredTheme, type Theme } from "@/lib/theme";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import {
-  MOBILE_TABS,
   MOBILE_TAB_IDS,
-  NOTIFICATIONS_BADGE,
   allNavItems,
   findNavItem,
+  mobileTabsForRole,
   navGroupsForRole,
   type NavGroup,
   type NavItem,
 } from "./nav-config";
-import { roleNames, roleRoutes, type DashboardRole } from "@/lib/finance-demo-data";
 
 /**
  * App shell — "Calm Ledger · Teal".
@@ -397,6 +398,7 @@ function TopBar({
   userName,
   userEmail,
   onExport,
+  unreadCount = 0,
 }: {
   role: DashboardRole;
   pathname: string;
@@ -409,6 +411,7 @@ function TopBar({
   userName?: string | null | undefined;
   userEmail?: string | null | undefined;
   onExport?: (() => void) | undefined;
+  unreadCount?: number;
 }) {
   const item = findNavItem(pathname, role);
   const title = titleOverride ?? (item ? item.label : "Dashboard");
@@ -416,6 +419,12 @@ function TopBar({
   const [notifOpen, setNotifOpen] = useState(false);
   const [rangeOpen, setRangeOpen] = useState(false);
   const [selectedRange, setSelectedRange] = useState("Last 30 days");
+
+  const notifPreviewQuery = useQuery({
+    queryKey: ["notifications", "topbar-preview"],
+    enabled: isSupabaseConfigured && notifOpen,
+    queryFn: () => financeRepo.notificationsInbox({ limit: 4, unreadOnly: false }),
+  });
 
   const notifRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -598,17 +607,17 @@ function TopBar({
               setMenuOpen(false);
               setRangeOpen(false);
             }}
-            aria-label={`Notifications, ${NOTIFICATIONS_BADGE} unread`}
+            aria-label={`Notifications, ${unreadCount} unread`}
             aria-expanded={notifOpen}
             className="zk-icon-btn rounded-full"
           >
             <Bell size={16} />
-            {NOTIFICATIONS_BADGE > 0 ? (
+            {unreadCount > 0 ? (
               <span
                 className="absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full text-[9px] font-bold text-white"
                 style={{ background: "var(--danger)" }}
               >
-                {NOTIFICATIONS_BADGE}
+                {unreadCount > 9 ? "9+" : unreadCount}
               </span>
             ) : null}
           </button>
@@ -629,25 +638,37 @@ function TopBar({
                 <p className="text-[12.5px] font-semibold" style={{ color: "var(--ink-900)" }}>
                   Notifications
                 </p>
-                <span className="text-[10.5px]" style={{ color: "var(--ink-500)" }}>
-                  {NOTIFICATIONS_BADGE} new
-                </span>
+                <Link
+                  to={routeFor(role, { path: "notifications" }) as never}
+                  onClick={closeAll}
+                  className="text-[11px] font-semibold hover:underline"
+                  style={{ color: "var(--brand-700)" }}
+                >
+                  {unreadCount} unread · View all
+                </Link>
               </div>
               <div className="space-y-2.5 px-3.5 py-3">
-                <p className="flex gap-2 text-[12px] leading-relaxed" style={{ color: "var(--ink-700)" }}>
-                  <span
-                    className="mt-1.5 size-1.5 shrink-0 rounded-full"
-                    style={{ background: "var(--brand-700)" }}
-                  />
-                  Pending member registrations ready for review
-                </p>
-                <p className="flex gap-2 text-[12px] leading-relaxed" style={{ color: "var(--ink-700)" }}>
-                  <span
-                    className="mt-1.5 size-1.5 shrink-0 rounded-full"
-                    style={{ background: "var(--warning)" }}
-                  />
-                  Approval queue items waiting for sign-off
-                </p>
+                {(notifPreviewQuery.data ?? []).length === 0 ? (
+                  <p className="text-[12px]" style={{ color: "var(--ink-500)" }}>
+                    {notifPreviewQuery.isLoading ? "Loading notifications…" : "No recent notifications."}
+                  </p>
+                ) : (
+                  (notifPreviewQuery.data ?? []).slice(0, 4).map((n) => (
+                    <Link
+                      key={n.id}
+                      to={routeFor(role, { path: "notifications" }) as never}
+                      onClick={closeAll}
+                      className="flex gap-2 text-[12px] leading-relaxed hover:underline"
+                      style={{ color: n.read_at ? "var(--ink-500)" : "var(--ink-900)" }}
+                    >
+                      <span
+                        className="mt-1.5 size-1.5 shrink-0 rounded-full"
+                        style={{ background: n.read_at ? "var(--ink-400)" : "var(--brand-700)" }}
+                      />
+                      <span className="truncate">{n.title}</span>
+                    </Link>
+                  ))
+                )}
               </div>
             </div>
           ) : null}
@@ -881,11 +902,14 @@ function MobileTabBar({
   role,
   pathname,
   onMenu,
+  badges,
 }: {
   role: DashboardRole;
   pathname: string;
   onMenu: () => void;
+  badges?: NavBadges | null | undefined;
 }) {
+  const tabs = mobileTabsForRole(role);
   return (
     <nav
       aria-label="Mobile navigation"
@@ -898,7 +922,7 @@ function MobileTabBar({
       }}
     >
       <div className="flex h-[64px] items-stretch">
-        {MOBILE_TABS.map((tab) => {
+        {tabs.map((tab) => {
           const Icon = tab.icon;
           if (tab.id === "menu") {
             return (
@@ -917,6 +941,7 @@ function MobileTabBar({
           }
           const targetPath = tab.path ?? "";
           const active = isItemActive(pathname, { path: targetPath }, role);
+          const badgeCount = tab.badgeKey && badges ? badges[tab.badgeKey] : 0;
           return (
             <Link
               key={tab.id}
@@ -927,12 +952,12 @@ function MobileTabBar({
             >
               <span className="relative">
                 <Icon size={22} strokeWidth={active ? 2 : 1.75} aria-hidden="true" />
-                {typeof tab.badge === "number" ? (
+                {badgeCount > 0 ? (
                   <span
                     className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold"
                     style={{ background: "var(--brand-100)", color: "var(--brand-800)" }}
                   >
-                    {tab.badge}
+                    {badgeCount}
                   </span>
                 ) : null}
               </span>
@@ -1097,8 +1122,17 @@ export function AppShell({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const badgesQuery = useQuery({
+    queryKey: ["nav-badges"],
+    enabled: isSupabaseConfigured && !navGroupsOverride,
+    retry: false,
+    staleTime: 30_000,
+    queryFn: financeRepo.navBadges,
+  });
+
+  const badges = badgesQuery.data ?? null;
   const collapsed = isRail || userCollapsed;
-  const navGroups = navGroupsOverride ?? navGroupsForRole(role, permissions);
+  const navGroups = navGroupsOverride ?? navGroupsForRole(role, permissions, badges);
 
   return (
     <div className="zk-canvas">
@@ -1127,6 +1161,7 @@ export function AppShell({
             userName={userName}
             userEmail={userEmail}
             onExport={onExport}
+            unreadCount={badges?.notifications ?? 0}
           />
           <div className="zk-content zk-scroll">
             <div className="zk-content-inner">{children}</div>
@@ -1134,7 +1169,7 @@ export function AppShell({
         </div>
       </div>
 
-      <MobileTabBar role={role} pathname={pathname} onMenu={() => setMenuOpen(true)} />
+      <MobileTabBar role={role} pathname={pathname} onMenu={() => setMenuOpen(true)} badges={badges} />
       <MoreModulesSheet
         open={menuOpen}
         onOpenChange={setMenuOpen}

@@ -28,6 +28,9 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      - name: Lint rules
+        run: npx eslint src --quiet --rule "prettier/prettier: off"
+
       - name: Unit tests
         run: npm run test
 

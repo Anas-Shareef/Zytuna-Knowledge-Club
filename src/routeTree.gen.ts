@@ -28,8 +28,6 @@ import { Route as MemberIndexRouteImport } from './routes/member/index'
 import { Route as MemberModuleRouteImport } from './routes/member/$module'
 import { Route as SuperAdminIndexRouteImport } from './routes/super-admin/index'
 import { Route as SuperAdminModuleRouteImport } from './routes/super-admin/$module'
-import { Route as SuperadminIndexRouteImport } from './routes/superadmin/index'
-import { Route as SuperadminModuleRouteImport } from './routes/superadmin/$module'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -126,16 +124,6 @@ const SuperAdminModuleRoute = SuperAdminModuleRouteImport.update({
   path: '/$module',
   getParentRoute: () => SuperAdminRoute,
 } as any)
-const SuperadminIndexRoute = SuperadminIndexRouteImport.update({
-  id: '/superadmin/',
-  path: '/superadmin/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SuperadminModuleRoute = SuperadminModuleRouteImport.update({
-  id: '/superadmin/$module',
-  path: '/superadmin/$module',
-  getParentRoute: () => rootRouteImport,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -154,11 +142,9 @@ export interface FileRoutesByFullPath {
   '/admin/$module': typeof AdminModuleRoute
   '/member/$module': typeof MemberModuleRoute
   '/super-admin/$module': typeof SuperAdminModuleRoute
-  '/superadmin/$module': typeof SuperadminModuleRoute
   '/admin/': typeof AdminIndexRoute
   '/member/': typeof MemberIndexRoute
   '/super-admin/': typeof SuperAdminIndexRoute
-  '/superadmin/': typeof SuperadminIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -174,11 +160,9 @@ export interface FileRoutesByTo {
   '/admin/$module': typeof AdminModuleRoute
   '/member/$module': typeof MemberModuleRoute
   '/super-admin/$module': typeof SuperAdminModuleRoute
-  '/superadmin/$module': typeof SuperadminModuleRoute
   '/admin': typeof AdminIndexRoute
   '/member': typeof MemberIndexRoute
   '/super-admin': typeof SuperAdminIndexRoute
-  '/superadmin': typeof SuperadminIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -198,11 +182,9 @@ export interface FileRoutesById {
   '/admin/$module': typeof AdminModuleRoute
   '/member/$module': typeof MemberModuleRoute
   '/super-admin/$module': typeof SuperAdminModuleRoute
-  '/superadmin/$module': typeof SuperadminModuleRoute
   '/admin/': typeof AdminIndexRoute
   '/member/': typeof MemberIndexRoute
   '/super-admin/': typeof SuperAdminIndexRoute
-  '/superadmin/': typeof SuperadminIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -223,11 +205,9 @@ export interface FileRouteTypes {
     | '/admin/$module'
     | '/member/$module'
     | '/super-admin/$module'
-    | '/superadmin/$module'
     | '/admin/'
     | '/member/'
     | '/super-admin/'
-    | '/superadmin/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -243,11 +223,9 @@ export interface FileRouteTypes {
     | '/admin/$module'
     | '/member/$module'
     | '/super-admin/$module'
-    | '/superadmin/$module'
     | '/admin'
     | '/member'
     | '/super-admin'
-    | '/superadmin'
   id:
     | '__root__'
     | '/'
@@ -266,11 +244,9 @@ export interface FileRouteTypes {
     | '/admin/$module'
     | '/member/$module'
     | '/super-admin/$module'
-    | '/superadmin/$module'
     | '/admin/'
     | '/member/'
     | '/super-admin/'
-    | '/superadmin/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -287,8 +263,6 @@ export interface RootRouteChildren {
   SuperAdminRoute: typeof SuperAdminRouteWithChildren
   SuspendedRoute: typeof SuspendedRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
-  SuperadminModuleRoute: typeof SuperadminModuleRoute
-  SuperadminIndexRoute: typeof SuperadminIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -426,20 +400,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SuperAdminModuleRouteImport
       parentRoute: typeof SuperAdminRoute
     }
-    '/superadmin/': {
-      id: '/superadmin/'
-      path: '/superadmin'
-      fullPath: '/superadmin/'
-      preLoaderRoute: typeof SuperadminIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/superadmin/$module': {
-      id: '/superadmin/$module'
-      path: '/superadmin/$module'
-      fullPath: '/superadmin/$module'
-      preLoaderRoute: typeof SuperadminModuleRouteImport
-      parentRoute: typeof rootRouteImport
-    }
   }
 }
 
@@ -496,8 +456,6 @@ const rootRouteChildren: RootRouteChildren = {
   SuperAdminRoute: SuperAdminRouteWithChildren,
   SuspendedRoute: SuspendedRoute,
   VerifyEmailRoute: VerifyEmailRoute,
-  SuperadminModuleRoute: SuperadminModuleRoute,
-  SuperadminIndexRoute: SuperadminIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

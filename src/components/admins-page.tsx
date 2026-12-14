@@ -30,6 +30,7 @@ import {
   type MemberCandidate,
   type PermissionOption,
 } from "@/lib/admins-repositories";
+import { financeRepo } from "@/lib/finance-repositories";
 import { FinanceError } from "@/lib/finance-errors";
 import { formatDate } from "@/lib/money";
 import { isSupabaseConfigured } from "@/lib/supabase";
@@ -443,6 +444,14 @@ function PermissionsDialog({
     },
   });
 
+  const templateMutation = useMutation({
+    mutationFn: () => financeRepo.adminApplyTemplate(row.user_id, "financial_manager"),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["admin"] });
+      onClose();
+    },
+  });
+
   return (
     <Dialog
       title={`Permissions · ${row.full_name ?? row.email ?? "Admin"}`}
@@ -450,6 +459,20 @@ function PermissionsDialog({
       onClose={onClose}
     >
       <div className="space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] px-3 py-2" style={{ background: "var(--brand-50)", border: "1px solid var(--border)" }}>
+          <span className="text-[12px] font-medium" style={{ color: "var(--ink-700)" }}>
+            Quick preset: Financial Manager (Chit draws, approvals, wallets, expenses)
+          </span>
+          <button
+            type="button"
+            disabled={templateMutation.isPending}
+            onClick={() => templateMutation.mutate()}
+            className="zk-btn zk-btn-secondary zk-btn-sm"
+          >
+            {templateMutation.isPending ? <Loader2 size={13} className="animate-spin" /> : null}
+            Apply Financial Manager
+          </button>
+        </div>
         <PermissionPicker
           catalog={catalog}
           selected={selected}
