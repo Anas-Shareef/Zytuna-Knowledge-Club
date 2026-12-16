@@ -196,7 +196,7 @@ BEGIN
          (date_trunc('month', g.start_date) + make_interval(months => (n - 1) + v_month_offset) + make_interval(days => g.due_day - 1))::date AS due_dt,
          CASE
            WHEN n = 1 AND g.first_draw_at IS NOT NULL THEN g.first_draw_at
-           ELSE ((((date_trunc('month', g.start_date) + make_interval(months => (n - 1) + v_month_offset) + make_interval(days => g.due_day - 1))::date)::timestamp + v_draw_time_ist) AT TIME ZONE 'Asia/Kolkata')
+           ELSE (((date_trunc('month', g.start_date) + make_interval(months => (n - 1) + v_month_offset) + make_interval(days => g.due_day - 1))::date + v_draw_time_ist) AT TIME ZONE 'Asia/Kolkata')
          END
     FROM generate_series(1, g.total_cycles) n
   ON CONFLICT (group_id, cycle_no) DO UPDATE
@@ -1474,7 +1474,16 @@ BEGIN
         IF v_g.status NOT IN ('draft', 'enrolling') THEN
           RAISE EXCEPTION 'Only draft/enrolling groups can be bulk-edited';
         END IF;
-        PERFORM public.chit_edit_group(v_gid, NULL, p_patch ->> 'description', NULL, NULL, NULL, NULL, NULL);
+        PERFORM public.chit_edit_group(
+          v_gid::uuid,
+          NULL::text,
+          (p_patch ->> 'description')::text,
+          NULL::smallint,
+          NULL::smallint,
+          NULL::text,
+          NULL::smallint,
+          NULL::boolean
+        );
       ELSIF p_operation = 'remind_dues' THEN
         INSERT INTO public.notifications (member_id, title, body, kind)
         SELECT DISTINCT i.member_id, 'Chit installment reminder',
