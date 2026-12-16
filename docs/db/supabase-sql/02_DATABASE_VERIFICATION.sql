@@ -68,7 +68,7 @@ SELECT '3_rpc_overloads' AS check_group,
 SELECT '4_def10_approve_money_event' AS check_group,
        pg_get_function_identity_arguments(p.oid) AS args,
        CASE
-         WHEN pg_get_functiondef(p.oid) ILIKE '%memo = ''final''%'
+         WHEN (pg_get_functiondef(p.oid) ILIKE '%memo = ''final''%' OR pg_get_functiondef(p.oid) ILIKE '%memo=''final''%')
           AND pg_get_functiondef(p.oid) NOT ILIKE '%not like%intake%' THEN 'PASS'
          ELSE 'FAIL'
        END AS status
