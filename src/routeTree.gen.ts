@@ -24,6 +24,7 @@ import { Route as SuspendedRouteImport } from './routes/suspended'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminModuleRouteImport } from './routes/admin/$module'
+import { Route as ChitDrawTokenRouteImport } from './routes/chit-draw/$token'
 import { Route as MemberIndexRouteImport } from './routes/member/index'
 import { Route as MemberModuleRouteImport } from './routes/member/$module'
 import { Route as MemberSignupRouteImport } from './routes/member/signup'
@@ -107,6 +108,11 @@ const AdminModuleRoute = AdminModuleRouteImport.update({
   path: '/$module',
   getParentRoute: () => AdminRoute,
 } as any)
+const ChitDrawTokenRoute = ChitDrawTokenRouteImport.update({
+  id: '/chit-draw/$token',
+  path: '/chit-draw/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MemberIndexRoute = MemberIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -158,6 +164,7 @@ export interface FileRoutesByFullPath {
   '/suspended': typeof SuspendedRoute
   '/verify-email': typeof VerifyEmailRoute
   '/admin/$module': typeof AdminModuleRoute
+  '/chit-draw/$token': typeof ChitDrawTokenRoute
   '/member/$module': typeof MemberModuleRoute
   '/member/signup': typeof MemberSignupRoute
   '/super-admin/$module': typeof SuperAdminModuleRoute
@@ -179,6 +186,7 @@ export interface FileRoutesByTo {
   '/suspended': typeof SuspendedRoute
   '/verify-email': typeof VerifyEmailRoute
   '/admin/$module': typeof AdminModuleRoute
+  '/chit-draw/$token': typeof ChitDrawTokenRoute
   '/member/$module': typeof MemberModuleRoute
   '/member/signup': typeof MemberSignupRoute
   '/super-admin/$module': typeof SuperAdminModuleRoute
@@ -204,6 +212,7 @@ export interface FileRoutesById {
   '/suspended': typeof SuspendedRoute
   '/verify-email': typeof VerifyEmailRoute
   '/admin/$module': typeof AdminModuleRoute
+  '/chit-draw/$token': typeof ChitDrawTokenRoute
   '/member/$module': typeof MemberModuleRoute
   '/member/signup': typeof MemberSignupRoute
   '/super-admin/$module': typeof SuperAdminModuleRoute
@@ -230,6 +239,7 @@ export interface FileRouteTypes {
     | '/suspended'
     | '/verify-email'
     | '/admin/$module'
+    | '/chit-draw/$token'
     | '/member/$module'
     | '/member/signup'
     | '/super-admin/$module'
@@ -251,6 +261,7 @@ export interface FileRouteTypes {
     | '/suspended'
     | '/verify-email'
     | '/admin/$module'
+    | '/chit-draw/$token'
     | '/member/$module'
     | '/member/signup'
     | '/super-admin/$module'
@@ -275,6 +286,7 @@ export interface FileRouteTypes {
     | '/suspended'
     | '/verify-email'
     | '/admin/$module'
+    | '/chit-draw/$token'
     | '/member/$module'
     | '/member/signup'
     | '/super-admin/$module'
@@ -299,6 +311,7 @@ export interface RootRouteChildren {
   SuperAdminRoute: typeof SuperAdminRouteWithChildren
   SuspendedRoute: typeof SuspendedRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
+  ChitDrawTokenRoute: typeof ChitDrawTokenRoute
   SuperadminModuleRoute: typeof SuperadminModuleRoute
   SuperadminIndexRoute: typeof SuperadminIndexRoute
 }
@@ -410,6 +423,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminModuleRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/chit-draw/$token': {
+      id: '/chit-draw/$token'
+      path: '/chit-draw/$token'
+      fullPath: '/chit-draw/$token'
+      preLoaderRoute: typeof ChitDrawTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/member/': {
       id: '/member/'
       path: '/'
@@ -517,6 +537,7 @@ const rootRouteChildren: RootRouteChildren = {
   SuperAdminRoute: SuperAdminRouteWithChildren,
   SuspendedRoute: SuspendedRoute,
   VerifyEmailRoute: VerifyEmailRoute,
+  ChitDrawTokenRoute: ChitDrawTokenRoute,
   SuperadminModuleRoute: SuperadminModuleRoute,
   SuperadminIndexRoute: SuperadminIndexRoute,
 }

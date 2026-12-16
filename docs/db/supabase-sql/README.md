@@ -195,3 +195,17 @@ The `protect_last_super_admin` trigger from block 9 refuses any later attempt to
 ## Writing money
 
 Use the security-definer RPC functions (for example `record_money_event`, `chit_record_installment`, `zf_record_contribution`, `emergency_disburse`, and `expense_pay`) from the app to record money. Do not insert/update/delete ledger tables directly; block 8 removes those grants from `authenticated` entirely.
+
+## Super Admin & Finance v2 Upgrade Sequence (`18`–`23`)
+
+After running base blocks `01`–`17`, inspect your live schema first with read-only preflight `00_read_only_preflight.sql`, take a verified database backup, and execute the v2 additive migrations sequentially (full file per run) on staging first, then production:
+
+1. `00_read_only_preflight.sql` — Read-only schema, privilege, chit commission, and ledger balance check.
+2. `18_upgrade_foundation.sql` — Schema foundations (`custom_finance`, `chit_groups.description`, `chit_cycles.scheduled_draw_at`), `'hybrid'` receiver method allowance, zero-commission new-chit trigger guard, and initial staged Finance category helpers.
+3. `19_people_roles_bulk.sql` — All-16-module permission catalog expansion, idempotent `bulk_operation_batches` table, concurrent `protect_last_super_admin` lock, custom role templates CRUD, member archive/restore/unused-delete & preflight/execute bulk RPCs, admin lifecycle & bulk RPCs.
+4. `20_finance_categories_transactions.sql` — Shared advisory lock discipline between Finance categories and `record_money_event`/`approve_money_event`, member-required enforcement, category edit/activation/bulk RPCs, `transaction_detail`, `cancel_pending_transaction`, and safe `bulk_transaction_action`.
+5. `21_chit_upgrade_draws.sql` — Zero-commission enforced `chit_create_group` (`hybrid`/`spin`/`manual`), `chit_edit_group`, `chit_activate_group`, pre-activation `chit_remove_member`, `chit_archive_group`, eligibility & Cycle/Actor-scoped draw replay fix, provisional manual receiver selection + repeat-winner guard, `chit_confirm_draw`, maker-checker `chit_settle_cycle`, `chit_draw_links` & `chit_public_draw_view` sanitized read projection, `chit_bulk_enroll_members`, and `chit_bulk_group_action`.
+6. `22_remaining_modules_bulk.sql` — Emergency draft/cancel/bulk RPCs, Zytuna safe cancel/bulk RPCs, Expense draft CRUD/cancel/bulk RPCs, Wallets bulk freeze/unfreeze, Approvals bulk reject (with bulk approve disabled), `notification_campaigns` draft/schedule/dispatch/cancel/delete, `saved_views` CRUD, categorized settings with approved-default reset.
+7. `23_verify_all.sql` — Read-only verification of RLS, `anon` revocations, `authenticated` grants, trigger presence, and zero unbalanced ledger transactions.
+
+See [ROLLBACK_AND_VERIFY.md](./ROLLBACK_AND_VERIFY.md) for backup and additive rollback procedures.

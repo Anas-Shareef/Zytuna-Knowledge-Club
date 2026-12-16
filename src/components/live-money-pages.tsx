@@ -16,14 +16,27 @@ import {
   SlidersHorizontal,
   Unlock,
   WalletCards,
-  X,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AreaTrendChart } from "@/components/charts";
 import { ChitGroupDetailPanel, CreateChitGroupDialog } from "@/components/chit-spin-panel";
-import { EmptyState, PageHeader, StatCard, StatusPill } from "@/components/ui-kit";
+import {
+  InlineCreateCategoryBox,
+  ManageCategoriesPanel,
+  TransactionDetailPanel,
+} from "@/components/finance-categories-panel";
+import {
+  BulkPreviewPanel,
+  ConfirmActionBanner,
+  EmptyState,
+  PageHeader,
+  SidePanel,
+  StatCard,
+  StatusPill,
+  type BulkResultItem,
+} from "@/components/ui-kit";
 import {
   isMalformedDateValue,
   logMalformedDateOnce,
@@ -297,21 +310,36 @@ function TransactionEntryDialog({
   const [method, setMethod] = useState("upi");
   const [externalRef, setExternalRef] = useState("");
   const [note, setNote] = useState("");
+  const [occurredAt, setOccurredAt] = useState("");
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [showInlineCat, setShowInlineCat] = useState(false);
+  const [idemKey] = useState(() => crypto.randomUUID());
   const categories = useQuery({ queryKey: ["categories"], queryFn: financeRepo.categories });
   const members = useQuery({ queryKey: ["members"], queryFn: () => financeRepo.members() });
 
   const selectedCat = categories.data?.find((c) => c.code === category);
 
   const mutation = useMutation({
-    mutationFn: () =>
-      financeRepo.recordMoneyEvent({
+    mutationFn: async () => {
+      const amountPaise = rupeesToPaise(amount);
+      if (amountPaise <= 0n) {
+        throw new Error("Amount must be greater than zero.");
+      }
+      const txId = await financeRepo.recordMoneyEvent({
         category,
         memberId: memberId || null,
-        amountPaise: rupeesToPaise(amount).toString(),
+        amountPaise: amountPaise.toString(),
         method,
         externalRef,
         note,
-      }),
+        occurredAt: occurredAt ? new Date(occurredAt).toISOString() : null,
+        idempotencyKey: idemKey,
+      });
+      if (proofFile && txId) {
+        await financeRepo.attachTransactionProof(txId, proofFile);
+      }
+      return txId;
+    },
     onSuccess: () => {
       toast.success("Money event recorded in ledger pipeline.");
       void queryClient.invalidateQueries({ queryKey: ["money"] });
@@ -319,42 +347,68 @@ function TransactionEntryDialog({
       void queryClient.invalidateQueries({ queryKey: ["nav-badges"] });
       onClose();
     },
+    onError: (err) => toast.error(toFinanceError(err).message),
   });
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-end p-0 backdrop-blur-sm sm:items-center sm:justify-center sm:p-4"
-      style={{ background: "var(--overlay)" }}
-      role="dialog"
-      aria-modal="true"
-      aria-label="New transaction"
-    >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          mutation.mutate();
-        }}
-        className="zk-card w-full max-w-lg rounded-b-none p-6 sm:rounded-[16px]"
-        style={{ boxShadow: "var(--shadow-lift)" }}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-[18px] font-semibold" style={{ color: "var(--ink-900)" }}>
-              Record money event
-            </h2>
-            <p className="mt-1 text-[12.5px]" style={{ color: "var(--ink-500)" }}>
-              Routed by the database and enters approval when required.
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="zk-icon-btn border-0 bg-transparent" aria-label="Close">
-            <X size={16} />
+    <SidePanel
+      open
+      onClose={onClose}
+      eyebrow="Finance Ledger"
+      title="Record money event"
+      subtitle="Routed by the database and enters approval when required."
+      size="md"
+      dirty={Boolean(amount || externalRef || note || proofFile)}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="zk-btn zk-btn-secondary">Cancel</button>
+          <button type="submit" form="tx-entry-form" disabled={mutation.isPending || !category} className="zk-btn zk-btn-primary">
+            {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
+            Submit
           </button>
-        </div>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {showInlineCat ? (
+          <InlineCreateCategoryBox
+            onCreated={(newCode, isActive) => {
+              setShowInlineCat(false);
+              if (isActive) setCategory(newCode);
+            }}
+            onCancel={() => setShowInlineCat(false)}
+          />
+        ) : null}
 
-        <div className="mt-4 grid gap-3.5 sm:grid-cols-2">
-          <label className="grid gap-1.5 text-[12.5px] font-medium sm:col-span-2" style={{ color: "var(--ink-700)" }}>
-            Category
-            <select required value={category} onChange={(e) => setCategory(e.target.value)} className="zk-select">
+        <form
+          id="tx-entry-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            mutation.mutate();
+          }}
+          className="grid gap-3.5 sm:grid-cols-2"
+        >
+          <div className="grid gap-1.5 sm:col-span-2">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="tx-category-select" className="text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
+                Category *
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowInlineCat((v) => !v)}
+                className="text-[12px] font-semibold hover:underline"
+                style={{ color: "var(--brand-700)" }}
+              >
+                + Add category
+              </button>
+            </div>
+            <select
+              id="tx-category-select"
+              required
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="zk-select"
+            >
               <option value="">Choose a category</option>
               {categories.data?.map((item) => (
                 <option key={item.id} value={item.code}>
@@ -362,7 +416,7 @@ function TransactionEntryDialog({
                 </option>
               ))}
             </select>
-          </label>
+          </div>
           {selectedCat ? (
             <div className="rounded-[10px] px-3 py-2 text-[12px] sm:col-span-2" style={{ background: "var(--brand-50)", color: "var(--brand-800)" }}>
               Routing preview: Module <strong>{selectedCat.module}</strong> · Direction <strong>{selectedCat.direction}</strong> ·{" "}
@@ -382,8 +436,8 @@ function TransactionEntryDialog({
             </select>
           </label>
           <label className="grid gap-1.5 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
-            Amount (₹)
-            <input required inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" className="zk-input" />
+            Amount (₹) *
+            <input required type="number" min="0.01" step="0.01" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" className="zk-input" />
           </label>
           <label className="grid gap-1.5 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
             Method
@@ -395,29 +449,30 @@ function TransactionEntryDialog({
               ))}
             </select>
           </label>
-          <label className="grid gap-1.5 text-[12.5px] font-medium sm:col-span-2" style={{ color: "var(--ink-700)" }}>
+          <label className="grid gap-1.5 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
             UTR / external reference
             <input value={externalRef} onChange={(e) => setExternalRef(e.target.value)} className="zk-input" />
+          </label>
+          <label className="grid gap-1.5 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
+            Event Date &amp; Time (IST)
+            <input type="datetime-local" value={occurredAt} onChange={(e) => setOccurredAt(e.target.value)} className="zk-input" />
+          </label>
+          <label className="grid gap-1.5 text-[12.5px] font-medium sm:col-span-2" style={{ color: "var(--ink-700)" }}>
+            Proof Attachment (optional JPG/PNG/PDF)
+            <input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={(e) => setProofFile(e.target.files?.[0] ?? null)} className="zk-input pt-1.5 text-[12px]" />
           </label>
           <label className="grid gap-1.5 text-[12.5px] font-medium sm:col-span-2" style={{ color: "var(--ink-700)" }}>
             Internal note
             <textarea value={note} onChange={(e) => setNote(e.target.value)} className="zk-textarea" />
           </label>
-        </div>
-        {mutation.error && (
-          <p className="mt-3 text-[12.5px]" style={{ color: "var(--danger)" }}>
-            {mutation.error.message}
-          </p>
-        )}
-        <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="zk-btn zk-btn-secondary">Cancel</button>
-          <button type="submit" disabled={mutation.isPending} className="zk-btn zk-btn-primary">
-            {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
-            Submit
-          </button>
-        </div>
-      </form>
-    </div>
+          {mutation.error && (
+            <p className="text-[12.5px] sm:col-span-2" style={{ color: "var(--danger)" }}>
+              {mutation.error.message}
+            </p>
+          )}
+        </form>
+      </div>
+    </SidePanel>
   );
 }
 
@@ -478,21 +533,26 @@ function TransactionsSection({
   page,
   onPage,
   onVoid,
+  onOpenCategories,
 }: {
   search: string;
   onSearch: (val: string) => void;
   page: number;
   onPage: (page: number) => void;
   onVoid: (id: string) => void;
+  onOpenCategories: () => void;
 }) {
   const queryClient = useQueryClient();
   const [moduleFilter, setModuleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [detailTxId, setDetailTxId] = useState<string | null>(null);
   const [reclassifyTarget, setReclassifyTarget] = useState<TransactionRow | null>(null);
   const [newCategoryCode, setNewCategoryCode] = useState("");
   const [reclassifyReason, setReclassifyReason] = useState("");
   const [viewName, setViewName] = useState("");
+  const [bulkOp, setBulkOp] = useState<"tag" | "note" | "cancel_pending" | "reject" | null>(null);
+  const [bulkResults, setBulkResults] = useState<BulkResultItem[] | null>(null);
 
   const query = useQuery({
     queryKey: ["money", "transactions", page, search, moduleFilter, statusFilter],
@@ -513,12 +573,19 @@ function TransactionsSection({
   const categories = useQuery({ queryKey: ["categories"], queryFn: financeRepo.categories });
 
   const bulkMutation = useMutation({
-    mutationFn: (action: "approve" | "reject" | "void") =>
-      financeRepo.bulkTransactionAction([...selectedIds], action, `Bulk ${action}`),
-    onSuccess: () => {
-      toast.success("Bulk action applied.");
+    mutationFn: ({ action, reason, requestId }: { action: "tag" | "note" | "cancel_pending" | "reject"; reason: string; requestId: string }) =>
+      financeRepo.bulkTransactionAction([...selectedIds], action, reason, requestId),
+    onSuccess: (res) => {
+      const mapped: BulkResultItem[] = (res ?? []).map((r) => ({
+        id: r.transaction_id,
+        status: r.ok ? "succeeded" : "failed",
+        message: r.message,
+      }));
+      setBulkResults(mapped);
       setSelectedIds(new Set());
       void queryClient.invalidateQueries({ queryKey: ["money"] });
+      void queryClient.invalidateQueries({ queryKey: ["nav-badges"] });
+      toast.success("Bulk transaction action processed.");
     },
     onError: (err) => toast.error(toFinanceError(err).message),
   });
@@ -546,6 +613,8 @@ function TransactionsSection({
   });
 
   const rows = query.data?.rows ?? [];
+  const selectedRows = rows.filter((r) => selectedIds.has(r.transaction_id));
+  const pendingSelectedCount = selectedRows.filter((r) => r.status === "pending").length;
 
   return (
     <div className="space-y-4">
@@ -569,6 +638,7 @@ function TransactionsSection({
           <option value="emergency">Emergency</option>
           <option value="zythuna">Zytuna</option>
           <option value="expenses">Expenses</option>
+          <option value="system">Finance (System)</option>
         </select>
         <select value={statusFilter} onChange={(e) => { onPage(0); setStatusFilter(e.target.value); }} className="zk-select" style={{ width: 135 }}>
           <option value="">All statuses</option>
@@ -597,8 +667,11 @@ function TransactionsSection({
             ))}
           </select>
         ) : null}
-        <button type="button" onClick={() => exportTransactionsCsv(rows)} disabled={rows.length === 0} className="zk-btn zk-btn-secondary zk-btn-sm">
-          <Download size={14} /> Export CSV
+        <button type="button" onClick={onOpenCategories} className="zk-btn zk-btn-secondary zk-btn-sm">
+          <SlidersHorizontal size={14} /> Manage Categories
+        </button>
+        <button type="button" onClick={() => exportTransactionsCsv(selectedRows.length > 0 ? selectedRows : rows)} disabled={rows.length === 0} className="zk-btn zk-btn-secondary zk-btn-sm">
+          <Download size={14} /> {selectedRows.length > 0 ? `Export (${selectedRows.length})` : "Export CSV"}
         </button>
       </div>
 
@@ -611,13 +684,22 @@ function TransactionsSection({
         </div>
 
         {selectedIds.size > 0 ? (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12px] font-semibold" style={{ color: "var(--ink-700)" }}>{selectedIds.size} selected</span>
-            <button type="button" onClick={() => bulkMutation.mutate("approve")} disabled={bulkMutation.isPending} className="zk-btn zk-btn-primary zk-btn-sm">
-              Approve selected
+            <button type="button" onClick={() => { setBulkResults(null); setBulkOp("tag"); }} className="zk-btn zk-btn-secondary zk-btn-sm">
+              Tag metadata
             </button>
-            <button type="button" onClick={() => bulkMutation.mutate("reject")} disabled={bulkMutation.isPending} className="zk-btn zk-btn-secondary zk-btn-sm">
-              Reject selected
+            <button type="button" onClick={() => { setBulkResults(null); setBulkOp("note"); }} className="zk-btn zk-btn-secondary zk-btn-sm">
+              Append note
+            </button>
+            <button
+              type="button"
+              disabled={pendingSelectedCount === 0}
+              title={pendingSelectedCount === 0 ? "Select pending rows to cancel" : undefined}
+              onClick={() => { setBulkResults(null); setBulkOp("cancel_pending"); }}
+              className="zk-btn zk-btn-destructive zk-btn-sm"
+            >
+              Cancel pending ({pendingSelectedCount})
             </button>
           </div>
         ) : null}
@@ -658,8 +740,8 @@ function TransactionsSection({
                   </tr>
                 ) : rows.length ? (
                   rows.map((row) => (
-                    <tr key={row.transaction_id}>
-                      <td>
+                    <tr key={row.transaction_id} className="cursor-pointer" onClick={() => setDetailTxId(row.transaction_id)}>
+                      <td onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
                           checked={selectedIds.has(row.transaction_id)}
@@ -686,27 +768,37 @@ function TransactionsSection({
                         {formatMoney(row.amount_paise)}
                       </td>
                       <td><StatusBadge status={row.status} /></td>
-                      <td className="text-right">
-                        {row.status === "completed" ? (
-                          <div className="inline-flex gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setReclassifyTarget(row)}
-                              className="zk-btn zk-btn-ghost zk-btn-sm"
-                              style={{ height: 28, fontSize: 12 }}
-                            >
-                              <ArrowRightLeft size={12} /> Reclassify
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onVoid(row.transaction_id)}
-                              className="zk-btn zk-btn-ghost zk-btn-sm"
-                              style={{ height: 28, fontSize: 12, color: "var(--danger)" }}
-                            >
-                              Void
-                            </button>
-                          </div>
-                        ) : null}
+                      <td className="text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setDetailTxId(row.transaction_id)}
+                            className="zk-btn zk-btn-ghost zk-btn-sm"
+                            style={{ height: 28, fontSize: 12 }}
+                          >
+                            View
+                          </button>
+                          {row.status === "completed" ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setReclassifyTarget(row)}
+                                className="zk-btn zk-btn-ghost zk-btn-sm"
+                                style={{ height: 28, fontSize: 12 }}
+                              >
+                                <ArrowRightLeft size={12} /> Reclassify
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onVoid(row.transaction_id)}
+                                className="zk-btn zk-btn-ghost zk-btn-sm"
+                                style={{ height: 28, fontSize: 12, color: "var(--danger)" }}
+                              >
+                                Void
+                              </button>
+                            </>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -724,42 +816,79 @@ function TransactionsSection({
         </section>
       </LiveState>
 
-      {reclassifyTarget ? (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-sm" style={{ background: "var(--overlay)" }} onMouseDown={() => setReclassifyTarget(null)}>
-          <div onMouseDown={(e) => e.stopPropagation()} className="zk-card w-full max-w-md p-6">
-            <h2 className="text-[18px] font-semibold" style={{ color: "var(--ink-900)" }}>Reclassify Transaction</h2>
-            <p className="mt-1 text-[12px]" style={{ color: "var(--ink-500)" }}>
-              Reverses {reclassifyTarget.ledger_transactions?.reference} and posts under the new category.
-            </p>
-            <div className="mt-4 space-y-3">
-              <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
-                New Category
-                <select value={newCategoryCode} onChange={(e) => setNewCategoryCode(e.target.value)} className="zk-select">
-                  <option value="">Choose category…</option>
-                  {categories.data?.map((c) => (
-                    <option key={c.id} value={c.code}>{c.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
-                Reason
-                <textarea value={reclassifyReason} onChange={(e) => setReclassifyReason(e.target.value)} className="zk-textarea" />
-              </label>
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setReclassifyTarget(null)} className="zk-btn zk-btn-secondary">Cancel</button>
-              <button
-                type="button"
-                disabled={!newCategoryCode || !reclassifyReason.trim() || reclassifyMutation.isPending}
-                onClick={() => reclassifyMutation.mutate()}
-                className="zk-btn zk-btn-primary"
-              >
-                Reclassify
-              </button>
-            </div>
-          </div>
+      <TransactionDetailPanel
+        transactionId={detailTxId}
+        onClose={() => setDetailTxId(null)}
+        onReclassify={(txId) => {
+          const found = rows.find((r) => r.transaction_id === txId);
+          if (found) setReclassifyTarget(found);
+        }}
+        onVoid={(txId) => onVoid(txId)}
+      />
+
+      <BulkPreviewPanel
+        open={Boolean(bulkOp)}
+        onClose={() => {
+          setBulkOp(null);
+          setBulkResults(null);
+        }}
+        title={
+          bulkOp === "tag"
+            ? "Bulk Tag Transactions"
+            : bulkOp === "note"
+              ? "Bulk Append Note"
+              : "Bulk Cancel Pending Transactions"
+        }
+        subtitle="Metadata edits affect tags/notes only; cancelling pending transactions creates mirrored intake reversals."
+        eligibleCount={selectedIds.size}
+        tone={bulkOp === "cancel_pending" || bulkOp === "reject" ? "danger" : "warning"}
+        isSubmitting={bulkMutation.isPending}
+        results={bulkResults}
+        onConfirm={(reason, requestId) => bulkOp && bulkMutation.mutate({ action: bulkOp, reason, requestId })}
+      />
+
+      <SidePanel
+        open={Boolean(reclassifyTarget)}
+        onClose={() => setReclassifyTarget(null)}
+        eyebrow="Ledger Reclassification"
+        title="Reclassify Transaction"
+        subtitle={
+          reclassifyTarget
+            ? `Reverses ${reclassifyTarget.ledger_transactions?.reference} and posts under the new category.`
+            : undefined
+        }
+        size="sm"
+        dirty={Boolean(newCategoryCode || reclassifyReason.trim())}
+        footer={
+          <>
+            <button type="button" onClick={() => setReclassifyTarget(null)} className="zk-btn zk-btn-secondary">Cancel</button>
+            <button
+              type="button"
+              disabled={!newCategoryCode || !reclassifyReason.trim() || reclassifyMutation.isPending}
+              onClick={() => reclassifyMutation.mutate()}
+              className="zk-btn zk-btn-primary"
+            >
+              Reclassify
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
+            New Category
+            <select value={newCategoryCode} onChange={(e) => setNewCategoryCode(e.target.value)} className="zk-select">
+              <option value="">Choose category…</option>
+              {categories.data?.map((c) => (
+                <option key={c.id} value={c.code}>{c.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
+            Reason
+            <textarea value={reclassifyReason} onChange={(e) => setReclassifyReason(e.target.value)} className="zk-textarea" />
+          </label>
         </div>
-      ) : null}
+      </SidePanel>
     </div>
   );
 }
@@ -824,15 +953,25 @@ function SafeDateCell({
 export function WalletsTable({ page, onPage }: { page: number; onPage: (page: number) => void }) {
   const queryClient = useQueryClient();
   const [adjustTarget, setAdjustTarget] = useState<{ memberId: string; name: string } | null>(null);
+  const [statementTarget, setStatementTarget] = useState<{ memberId: string; name: string } | null>(null);
   const [bucket, setBucket] = useState<"available" | "pending" | "locked">("available");
   const [direction, setDirection] = useState<"increase" | "decrease">("increase");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkAction, setBulkAction] = useState<"freeze" | "unfreeze" | null>(null);
+  const [bulkResults, setBulkResults] = useState<BulkResultItem[] | null>(null);
 
   const query = useQuery({
     queryKey: ["money", "wallets", page],
     queryFn: () => financeRepo.wallets(page),
     enabled: isSupabaseConfigured,
+  });
+
+  const statementQuery = useQuery({
+    queryKey: ["money", "wallet-statement", statementTarget?.memberId],
+    queryFn: () => financeRepo.memberDetailBundle(statementTarget!.memberId),
+    enabled: isSupabaseConfigured && Boolean(statementTarget?.memberId),
   });
 
   const freezeMutation = useMutation({
@@ -841,6 +980,18 @@ export function WalletsTable({ page, onPage }: { page: number; onPage: (page: nu
     onSuccess: () => {
       toast.success("Wallet status updated.");
       void queryClient.invalidateQueries({ queryKey: ["money", "wallets"] });
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const bulkFreezeMutation = useMutation({
+    mutationFn: ({ r, reqId }: { r: string; reqId: string }) =>
+      financeRepo.bulkWalletFreeze(selectedIds, bulkAction === "freeze", r, reqId),
+    onSuccess: (res) => {
+      setBulkResults(res.results);
+      setSelectedIds([]);
+      void queryClient.invalidateQueries({ queryKey: ["money", "wallets"] });
+      toast.success("Bulk wallet update completed.");
     },
     onError: (err) => toast.error(toFinanceError(err).message),
   });
@@ -866,11 +1017,58 @@ export function WalletsTable({ page, onPage }: { page: number; onPage: (page: nu
 
   return (
     <LiveState error={query.error} scope="wallets" onRetry={() => void query.refetch()}>
+      {selectedIds.length > 0 && (
+        <div
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[12px] px-4 py-2.5"
+          style={{ background: "var(--brand-900)", color: "white" }}
+        >
+          <div className="flex items-center gap-2 text-[12.5px]">
+            <strong>{selectedIds.length} wallet(s) selected</strong>
+            <button type="button" onClick={() => setSelectedIds([])} className="underline text-white/80 text-[12px]">
+              Clear
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setBulkResults(null);
+                setBulkAction("freeze");
+              }}
+              className="zk-btn zk-btn-secondary zk-btn-sm"
+            >
+              <Lock size={12} /> Freeze Selected
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBulkResults(null);
+                setBulkAction("unfreeze");
+              }}
+              className="zk-btn zk-btn-primary zk-btn-sm"
+            >
+              <Unlock size={12} /> Unfreeze Selected
+            </button>
+          </div>
+        </div>
+      )}
+
       <section className="zk-card overflow-hidden p-0">
         <div className="zk-scroll overflow-x-auto">
-          <table className="zk-table min-w-[920px]">
+          <table className="zk-table min-w-[960px]">
             <thead>
               <tr>
+                <th className="w-10">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all wallets"
+                    checked={(query.data?.rows.length ?? 0) > 0 && selectedIds.length === (query.data?.rows.length ?? 0)}
+                    onChange={(e) =>
+                      setSelectedIds(e.target.checked ? (query.data?.rows ?? []).map((r) => r.member_id) : [])
+                    }
+                    className="size-4 accent-[var(--brand-700)]"
+                  />
+                </th>
                 <th>Member</th>
                 <th>Available</th>
                 <th>Pending</th>
@@ -885,7 +1083,7 @@ export function WalletsTable({ page, onPage }: { page: number; onPage: (page: nu
               {query.isLoading ? (
                 Array.from({ length: 5 }).map((_, idx) => (
                   <tr key={idx}>
-                    <td colSpan={8}>
+                    <td colSpan={9}>
                       <div className="zk-skeleton h-8 w-full" />
                     </td>
                   </tr>
@@ -893,9 +1091,23 @@ export function WalletsTable({ page, onPage }: { page: number; onPage: (page: nu
               ) : query.data?.rows.length ? (
                 query.data.rows.map((row) => {
                   const isFrozen = row.wallet_status === "frozen";
+                  const checked = selectedIds.includes(row.member_id);
                   return (
-                    <RowErrorBoundary key={row.member_id} colSpan={8} rowId={row.member_id}>
+                    <RowErrorBoundary key={row.member_id} colSpan={9} rowId={row.member_id}>
                       <tr>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select wallet for ${row.full_name}`}
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedIds((prev) =>
+                                checked ? prev.filter((id) => id !== row.member_id) : [...prev, row.member_id],
+                              )
+                            }
+                            className="size-4 accent-[var(--brand-700)]"
+                          />
+                        </td>
                         <td>
                           <p className="font-semibold">{row.full_name}</p>
                           <p className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>{row.phone ?? ""}</p>
@@ -915,6 +1127,14 @@ export function WalletsTable({ page, onPage }: { page: number; onPage: (page: nu
                         </td>
                         <td className="text-right">
                           <div className="inline-flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setStatementTarget({ memberId: row.member_id, name: row.full_name })}
+                              className="zk-btn zk-btn-secondary zk-btn-sm"
+                              style={{ height: 28, fontSize: 11.5 }}
+                            >
+                              Statement
+                            </button>
                             <button
                               type="button"
                               onClick={() => setAdjustTarget({ memberId: row.member_id, name: row.full_name })}
@@ -940,7 +1160,7 @@ export function WalletsTable({ page, onPage }: { page: number; onPage: (page: nu
                 })
               ) : (
                 <tr>
-                  <td colSpan={8} className="p-6">
+                  <td colSpan={9} className="p-6">
                     <EmptyState
                       title="No wallets yet"
                       message="Wallets appear here once members are approved or top up their balances."
@@ -954,45 +1174,115 @@ export function WalletsTable({ page, onPage }: { page: number; onPage: (page: nu
         <Pagination page={page} count={query.data?.count ?? 0} onPage={onPage} />
       </section>
 
-      {adjustTarget ? (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-sm" style={{ background: "var(--overlay)" }} onMouseDown={() => setAdjustTarget(null)}>
-          <div onMouseDown={(e) => e.stopPropagation()} className="zk-card w-full max-w-md p-6">
-            <h2 className="text-[18px] font-semibold" style={{ color: "var(--ink-900)" }}>
-              Adjust Wallet · {adjustTarget.name}
-            </h2>
-            <p className="mt-1 text-[12px]" style={{ color: "var(--ink-500)" }}>
-              Audited ledger adjustment (second approver required above threshold).
-            </p>
-            <div className="mt-4 grid gap-3">
-              <div className="grid grid-cols-2 gap-2">
-                <select value={bucket} onChange={(e) => setBucket(e.target.value as "available" | "pending" | "locked")} className="zk-select">
-                  <option value="available">Available</option>
-                  <option value="pending">Pending</option>
-                  <option value="locked">Locked</option>
-                </select>
-                <select value={direction} onChange={(e) => setDirection(e.target.value as "increase" | "decrease")} className="zk-select">
-                  <option value="increase">Increase (+)</option>
-                  <option value="decrease">Decrease (−)</option>
-                </select>
-              </div>
-              <input type="number" min="1" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount (₹)" className="zk-input" />
-              <textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (required)" className="zk-textarea" />
+      <BulkPreviewPanel
+        open={Boolean(bulkAction)}
+        onClose={() => {
+          setBulkAction(null);
+          setBulkResults(null);
+        }}
+        title={bulkAction === "freeze" ? "Freeze Selected Wallets" : "Unfreeze Selected Wallets"}
+        subtitle="Never alters balances or ledger entries; updates wallet freeze flag with audit reason."
+        eligibleCount={selectedIds.length}
+        tone="warning"
+        isSubmitting={bulkFreezeMutation.isPending}
+        results={bulkResults}
+        confirmLabel={bulkAction === "freeze" ? "Freeze Wallets" : "Unfreeze Wallets"}
+        onConfirm={(r, reqId) => bulkFreezeMutation.mutate({ r, reqId })}
+      />
+
+      <SidePanel
+        open={Boolean(statementTarget)}
+        onClose={() => setStatementTarget(null)}
+        eyebrow="Wallet Custody Statement"
+        title={statementTarget?.name ?? "Member Statement"}
+        subtitle="Read-only ledger buckets and recent member wallet activity."
+        size="md"
+        footer={<button type="button" onClick={() => setStatementTarget(null)} className="zk-btn zk-btn-secondary">Close</button>}
+      >
+        {statementQuery.isLoading ? (
+          <p className="py-8 text-center text-[13px]" style={{ color: "var(--ink-500)" }}>Loading statement...</p>
+        ) : statementQuery.data ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {(
+                [
+                  ["Available", (statementQuery.data["wallet"] as JsonRecord | undefined)?.["available_paise"] ?? 0],
+                  ["Pending", (statementQuery.data["wallet"] as JsonRecord | undefined)?.["pending_paise"] ?? 0],
+                  ["Locked", (statementQuery.data["wallet"] as JsonRecord | undefined)?.["locked_paise"] ?? 0],
+                  ["Withdrawn", (statementQuery.data["wallet"] as JsonRecord | undefined)?.["withdrawn_paise"] ?? 0],
+                ] as [string, unknown][]
+              ).map(([label, val]) => (
+                <div key={label} className="zk-card p-2.5">
+                  <p className="text-[11px] uppercase" style={{ color: "var(--ink-500)" }}>{label}</p>
+                  <p className="text-[14px] font-bold tabular-nums">{formatMoney(val)}</p>
+                </div>
+              ))}
             </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setAdjustTarget(null)} className="zk-btn zk-btn-secondary">Cancel</button>
-              <button type="button" disabled={!amount || !reason.trim() || adjustMutation.isPending} onClick={() => adjustMutation.mutate()} className="zk-btn zk-btn-primary">
-                Submit Adjustment
-              </button>
+            <div>
+              <h4 className="mb-2 text-[13px] font-bold">Recent Transactions</h4>
+              <div className="space-y-1.5">
+                {((statementQuery.data["transactions"] as JsonRecord[] | undefined) ?? []).map((tx) => (
+                  <div key={String(tx["transaction_id"])} className="flex items-center justify-between rounded-lg border px-3 py-2 text-[12px]" style={{ borderColor: "var(--border)" }}>
+                    <div>
+                      <p className="font-semibold">{String(tx["category"] ?? "Transaction")} · {String(tx["reference"] ?? "")}</p>
+                      <p className="text-[11px]" style={{ color: "var(--ink-500)" }}>{formatDate(String(tx["created_at"]))}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-mono font-bold">{formatMoney(tx["amount_paise"])}</p>
+                      <StatusBadge status={String(tx["status"] ?? "pending")} />
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
+        ) : null}
+      </SidePanel>
+
+      <SidePanel
+        open={Boolean(adjustTarget)}
+        onClose={() => setAdjustTarget(null)}
+        eyebrow="Wallet Adjustment"
+        title={adjustTarget ? `Adjust Wallet · ${adjustTarget.name}` : "Adjust Wallet"}
+        subtitle="Audited ledger adjustment (second approver required above threshold)."
+        size="sm"
+        dirty={Boolean(amount || reason.trim())}
+        footer={
+          <>
+            <button type="button" onClick={() => setAdjustTarget(null)} className="zk-btn zk-btn-secondary">Cancel</button>
+            <button type="button" disabled={!amount || !reason.trim() || adjustMutation.isPending} onClick={() => adjustMutation.mutate()} className="zk-btn zk-btn-primary">
+              Submit Adjustment
+            </button>
+          </>
+        }
+      >
+        <div className="grid gap-3">
+          <div className="grid grid-cols-2 gap-2">
+            <select value={bucket} onChange={(e) => setBucket(e.target.value as "available" | "pending" | "locked")} className="zk-select">
+              <option value="available">Available</option>
+              <option value="pending">Pending</option>
+              <option value="locked">Locked</option>
+            </select>
+            <select value={direction} onChange={(e) => setDirection(e.target.value as "increase" | "decrease")} className="zk-select">
+              <option value="increase">Increase (+)</option>
+              <option value="decrease">Decrease (−)</option>
+            </select>
+          </div>
+          <input type="number" min="1" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount (₹)" className="zk-input" />
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (required)" className="zk-textarea" />
         </div>
-      ) : null}
+      </SidePanel>
     </LiveState>
   );
 }
 
 function ApprovalsTable() {
   const queryClient = useQueryClient();
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [inspectTxId, setInspectTxId] = useState<string | null>(null);
+  const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
+  const [bulkRejectResults, setBulkRejectResults] = useState<BulkResultItem[] | null>(null);
+
   const query = useQuery({
     queryKey: ["money", "approvals"],
     queryFn: () => financeRepo.approvals(),
@@ -1023,6 +1313,19 @@ function ApprovalsTable() {
       void queryClient.invalidateQueries({ queryKey: ["nav-badges"] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
+  });
+
+  const bulkRejectMutation = useMutation({
+    mutationFn: ({ r, reqId }: { r: string; reqId: string }) =>
+      financeRepo.bulkApprovalReject(selectedIds, r, reqId),
+    onSuccess: (res) => {
+      setBulkRejectResults(res.results);
+      setSelectedIds([]);
+      void queryClient.invalidateQueries({ queryKey: ["money"] });
+      void queryClient.invalidateQueries({ queryKey: ["nav-badges"] });
+      toast.success("Bulk approval rejection completed.");
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
   });
 
   const memberApproveMutation = useMutation({
@@ -1080,11 +1383,54 @@ function ApprovalsTable() {
           </section>
         ) : null}
 
+        {selectedIds.length > 0 && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] px-4 py-2.5"
+            style={{ background: "var(--brand-900)", color: "white" }}
+          >
+            <div className="flex items-center gap-2 text-[12.5px]">
+              <strong>{selectedIds.length} approval(s) selected</strong>
+              <button type="button" onClick={() => setSelectedIds([])} className="underline text-white/80 text-[12px]">Clear</button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled
+                title="Bulk financial approval is disabled by maker-checker security policy"
+                className="zk-btn zk-btn-secondary zk-btn-sm opacity-60"
+              >
+                Bulk Approve (Policy Locked)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkRejectResults(null);
+                  setBulkRejectOpen(true);
+                }}
+                className="zk-btn zk-btn-destructive zk-btn-sm"
+              >
+                <XCircle size={12} /> Bulk Reject
+              </button>
+            </div>
+          </div>
+        )}
+
         <section className="zk-card overflow-hidden p-0">
           <div className="zk-scroll overflow-x-auto">
-            <table className="zk-table min-w-[800px]">
+            <table className="zk-table min-w-[840px]">
               <thead>
                 <tr>
+                  <th className="w-10">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all approvals"
+                      checked={(query.data?.rows.length ?? 0) > 0 && selectedIds.length === (query.data?.rows.length ?? 0)}
+                      onChange={(e) =>
+                        setSelectedIds(e.target.checked ? (query.data?.rows ?? []).map((r) => r.transaction_id) : [])
+                      }
+                      className="size-4 accent-[var(--brand-700)]"
+                    />
+                  </th>
                   <th>Type</th>
                   <th>Member</th>
                   <th>Amount</th>
@@ -1096,16 +1442,33 @@ function ApprovalsTable() {
               <tbody>
                 {query.isLoading ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center" style={{ color: "var(--ink-500)" }}>
+                    <td colSpan={7} className="py-10 text-center" style={{ color: "var(--ink-500)" }}>
                       Loading approval queue…
                     </td>
                   </tr>
                 ) : query.data?.rows.length ? (
-                  query.data.rows.map((row) => (
+                  query.data.rows.map((row) => {
+                    const checked = selectedIds.includes(row.transaction_id);
+                    return (
                     <tr key={row.transaction_id}>
                       <td>
-                        <p className="font-semibold">{row.type}</p>
-                        <p className="font-mono text-[11px]" style={{ color: "var(--ink-500)" }}>{row.reference}</p>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select approval ${row.reference}`}
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedIds((prev) =>
+                              checked ? prev.filter((id) => id !== row.transaction_id) : [...prev, row.transaction_id],
+                            )
+                          }
+                          className="size-4 accent-[var(--brand-700)]"
+                        />
+                      </td>
+                      <td>
+                        <button type="button" onClick={() => setInspectTxId(row.transaction_id)} className="text-left hover:underline">
+                          <p className="font-semibold">{row.type}</p>
+                          <p className="font-mono text-[11px]" style={{ color: "var(--ink-500)" }}>{row.reference}</p>
+                        </button>
                       </td>
                       <td>{row.member_name ?? "System"}</td>
                       <td className="font-semibold tabular-nums">{formatMoney(row.amount_paise)}</td>
@@ -1113,6 +1476,14 @@ function ApprovalsTable() {
                       <td>{row.approvals_received}/{row.required_approvals}</td>
                       <td className="text-right">
                         <div className="inline-flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setInspectTxId(row.transaction_id)}
+                            className="zk-btn zk-btn-secondary zk-btn-sm"
+                            style={{ height: 30, fontSize: 12 }}
+                          >
+                            Proof &amp; Details
+                          </button>
                           <button
                             type="button"
                             disabled={mutation.isPending}
@@ -1134,10 +1505,10 @@ function ApprovalsTable() {
                         </div>
                       </td>
                     </tr>
-                  ))
+                  );})
                 ) : (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center" style={{ color: "var(--ink-500)" }}>
+                    <td colSpan={7} className="py-10 text-center" style={{ color: "var(--ink-500)" }}>
                       The money approval queue is clear.
                     </td>
                   </tr>
@@ -1151,6 +1522,29 @@ function ApprovalsTable() {
             </p>
           )}
         </section>
+
+        <BulkPreviewPanel
+          open={bulkRejectOpen}
+          onClose={() => {
+            setBulkRejectOpen(false);
+            setBulkRejectResults(null);
+          }}
+          title="Bulk Reject Pending Approvals"
+          subtitle="Validates each request is still pending and logs the rejection reason per item."
+          eligibleCount={selectedIds.length}
+          tone="danger"
+          isSubmitting={bulkRejectMutation.isPending}
+          results={bulkRejectResults}
+          confirmLabel="Reject Selected"
+          onConfirm={(r, reqId) => bulkRejectMutation.mutate({ r, reqId })}
+        />
+
+        <TransactionDetailPanel
+          transactionId={inspectTxId}
+          onClose={() => setInspectTxId(null)}
+          onReclassify={() => {}}
+          onVoid={() => {}}
+        />
       </div>
     </LiveState>
   );
@@ -1171,6 +1565,25 @@ function DomainTable({
   const [distAmount, setDistAmount] = useState("");
   const [distMonth, setDistMonth] = useState(() => `${new Date().toISOString().slice(0, 7)}-01`);
   const [distPreview, setDistPreview] = useState<{ member_id: string; full_name: string; share_paise: number }[] | null>(null);
+
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkOp, setBulkOp] = useState<{ op: string; label: string; tone: "warning" | "danger" } | null>(null);
+  const [bulkResults, setBulkResults] = useState<BulkResultItem[] | null>(null);
+
+  // Draft creation/editing SidePanel state for Expenses & Emergency
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [editDraftId, setEditDraftId] = useState<string | null>(null);
+  const [draftMemberId, setDraftMemberId] = useState("");
+  const [draftCatOrReason, setDraftCatOrReason] = useState("");
+  const [draftAmount, setDraftAmount] = useState("");
+  const [draftVendorOrTerm, setDraftVendorOrTerm] = useState("");
+  const [draftFund, setDraftFund] = useState<"general" | "chit" | "emergency" | "zythuna">("general");
+  const [draftHasReceipt, setDraftHasReceipt] = useState(false);
+  const [draftNote, setDraftNote] = useState("");
+  const [draftSubmitNow, setDraftSubmitNow] = useState(false);
+
+  const [detailRow, setDetailRow] = useState<JsonRecord | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
 
   const loader =
     module === "chit"
@@ -1193,32 +1606,150 @@ function DomainTable({
     queryFn: financeRepo.expenseBudgetOverview,
   });
 
+  const membersLookup = useQuery({
+    queryKey: ["money", "members-lookup"],
+    enabled: isSupabaseConfigured && (module === "expenses" || module === "emergency") && draftOpen,
+    queryFn: () => financeRepo.members(),
+  });
+
+  const expenseCatsLookup = useQuery({
+    queryKey: ["money", "expense-categories"],
+    enabled: isSupabaseConfigured && module === "expenses" && draftOpen,
+    queryFn: financeRepo.expenseCategories,
+  });
+
   const emergencyMutation = useMutation({
-    mutationFn: async ({ id, action }: { id: string; action: "approve" | "reject" | "disburse" }) => {
+    mutationFn: async ({ id, action, reason }: { id: string; action: "approve" | "reject" | "disburse" | "cancel"; reason?: string }) => {
       if (action === "disburse") {
         await financeRepo.emergencyDisburse(id, "wallet");
+      } else if (action === "cancel") {
+        await financeRepo.emergencyCancelRequest(id, reason ?? "Cancelled by administrator");
       } else {
         await financeRepo.emergencyDecide({ requestId: id, approve: action === "approve" });
       }
     },
     onSuccess: () => {
       toast.success("Emergency request updated.");
+      setDetailRow(null);
+      setCancelReason("");
       void queryClient.invalidateQueries({ queryKey: ["money"] });
     },
     onError: (err) => toast.error(toFinanceError(err).message),
   });
 
   const expenseMutation = useMutation({
-    mutationFn: async ({ id, action }: { id: string; action: "approve" | "reject" | "pay" }) => {
+    mutationFn: async ({ id, action, reason }: { id: string; action: "approve" | "reject" | "pay" | "cancel"; reason?: string }) => {
       if (action === "pay") {
         await financeRepo.expensePay(id, "bank");
+      } else if (action === "cancel") {
+        await financeRepo.expenseCancel(id, reason ?? "Cancelled by administrator");
       } else {
         await financeRepo.expenseDecide(id, action === "approve");
       }
     },
     onSuccess: () => {
       toast.success("Expense updated.");
+      setDetailRow(null);
+      setCancelReason("");
       void queryClient.invalidateQueries({ queryKey: ["money"] });
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const zfCancelMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => financeRepo.zfCancelContribution(id, reason),
+    onSuccess: () => {
+      toast.success("Pending contribution cancelled.");
+      void queryClient.invalidateQueries({ queryKey: ["money"] });
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const saveDraftMutation = useMutation({
+    mutationFn: async () => {
+      const amtPaise = rupeesToPaise(draftAmount).toString();
+      if (module === "expenses") {
+        if (editDraftId) {
+          await financeRepo.expenseUpdateDraft({
+            expenseId: editDraftId,
+            vendor: draftVendorOrTerm,
+            amountPaise: amtPaise,
+            fundModule: draftFund,
+            hasReceipt: draftHasReceipt,
+            note: draftNote,
+            submit: draftSubmitNow,
+          });
+        } else {
+          const newId = await financeRepo.expenseCreateDraft({
+            requesterId: draftMemberId,
+            categoryId: draftCatOrReason,
+            amountPaise: amtPaise,
+            vendor: draftVendorOrTerm,
+            fundModule: draftFund,
+            hasReceipt: draftHasReceipt,
+            note: draftNote,
+          });
+          if (draftSubmitNow) {
+            await financeRepo.expenseUpdateDraft({ expenseId: newId, submit: true });
+          }
+        }
+      } else if (module === "emergency") {
+        if (editDraftId) {
+          await financeRepo.emergencyUpdateDraft({
+            requestId: editDraftId,
+            ...(draftCatOrReason ? { reasonCode: draftCatOrReason } : {}),
+            amountPaise: amtPaise,
+            termMonths: Number(draftVendorOrTerm || 12),
+            note: draftNote,
+            submit: draftSubmitNow,
+          });
+        } else {
+          const newId = await financeRepo.emergencyCreateDraft({
+            memberId: draftMemberId,
+            reasonCode: draftCatOrReason || "medical",
+            amountPaise: amtPaise,
+            termMonths: Number(draftVendorOrTerm || 12),
+            note: draftNote,
+          });
+          if (draftSubmitNow) {
+            await financeRepo.emergencyUpdateDraft({ requestId: newId, submit: true });
+          }
+        }
+      }
+    },
+    onSuccess: () => {
+      toast.success(draftSubmitNow ? "Submitted for review." : "Draft saved.");
+      setDraftOpen(false);
+      setEditDraftId(null);
+      void queryClient.invalidateQueries({ queryKey: ["money"] });
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const bulkDomainMutation = useMutation({
+    mutationFn: async ({ r, reqId }: { r: string; reqId: string }) => {
+      if (!bulkOp) throw new Error("No operation selected");
+      if (module === "chit") {
+        return financeRepo.chitBulkGroupAction({
+          ids: selectedIds,
+          operation: bulkOp.op as "archive" | "edit_draft" | "remind_dues",
+          reason: r,
+          requestId: reqId,
+        });
+      }
+      if (module === "emergency") {
+        return financeRepo.bulkEmergencyAction(selectedIds, bulkOp.op as "cancel" | "remind_repay", r, reqId);
+      }
+      if (module === "zythuna") {
+        return financeRepo.bulkZythunaAction(selectedIds, bulkOp.op as "cancel_pending" | "remind_dues", r, reqId);
+      }
+      return financeRepo.bulkExpenseAction(selectedIds, bulkOp.op as "delete_draft" | "cancel_submitted", r, reqId);
+    },
+    onSuccess: (res) => {
+      setBulkResults(res.results);
+      setSelectedIds([]);
+      void queryClient.invalidateQueries({ queryKey: ["money"] });
+      toast.success("Bulk operation completed.");
     },
     onError: (err) => toast.error(toFinanceError(err).message),
   });
@@ -1240,13 +1771,43 @@ function DomainTable({
     onError: (err) => toast.error(toFinanceError(err).message),
   });
 
+  const openNewDraft = () => {
+    setEditDraftId(null);
+    setDraftMemberId("");
+    setDraftCatOrReason(module === "emergency" ? "medical" : "");
+    setDraftAmount("");
+    setDraftVendorOrTerm(module === "emergency" ? "12" : "");
+    setDraftFund("general");
+    setDraftHasReceipt(false);
+    setDraftNote("");
+    setDraftSubmitNow(false);
+    setDraftOpen(true);
+  };
+
+  const rows = query.data?.rows ?? [];
+  const exportCsv = () => {
+    const targetRows = selectedIds.length > 0 ? rows.filter((r) => selectedIds.includes(String(r["id"]))) : rows;
+    if (targetRows.length === 0) return;
+    const keys = Object.keys(targetRows[0] ?? {}).filter((k) => k !== "members" && k !== "expense_categories" && k !== "emergency_reasons");
+    const lines = [keys.join(",")].concat(
+      targetRows.map((r) => keys.map((k) => `"${String(r[k] ?? "").replace(/"/g, '""')}"`).join(",")),
+    );
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `zytuna-${module}-export.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const columns =
     module === "chit"
-      ? ["Name", "Method", "Due Day", "Installment", "Status", "Action"]
+      ? ["Name", "Mode", "Slots & Cycles", "Due Day", "Installment & Pot", "Status", "Action"]
       : module === "emergency"
         ? ["Reference", "Member", "Requested", "Stage", "Submitted", "Action"]
         : module === "zythuna"
-          ? ["Member", "Cycle", "Amount", "Status", "Received"]
+          ? ["Member", "Cycle", "Amount", "Status", "Received", "Action"]
           : ["Reference", "Requester", "Vendor", "Amount", "Status", "Action"];
 
   return (
@@ -1305,12 +1866,72 @@ function DomainTable({
         </section>
       ) : null}
 
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          {(module === "expenses" || module === "emergency") && (
+            <button type="button" onClick={openNewDraft} className="zk-btn zk-btn-secondary zk-btn-sm">
+              <Plus size={13} /> New {module === "expenses" ? "Expense Draft" : "Emergency Draft"}
+            </button>
+          )}
+        </div>
+        <button type="button" onClick={exportCsv} disabled={rows.length === 0} className="zk-btn zk-btn-secondary zk-btn-sm">
+          <Download size={13} /> {selectedIds.length > 0 ? `Export Selected (${selectedIds.length})` : "Export CSV"}
+        </button>
+      </div>
+
+      {selectedIds.length > 0 && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] px-4 py-2.5"
+          style={{ background: "var(--brand-900)", color: "white" }}
+        >
+          <div className="flex items-center gap-2 text-[12.5px]">
+            <strong>{selectedIds.length} selected</strong>
+            <button type="button" onClick={() => setSelectedIds([])} className="underline text-white/80 text-[12px]">Clear</button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {module === "chit" && (
+              <>
+                <button type="button" onClick={() => { setBulkResults(null); setBulkOp({ op: "remind_dues", label: "Send Chit Dues Reminders", tone: "warning" }); }} className="zk-btn zk-btn-secondary zk-btn-sm">Send Dues Reminder</button>
+                <button type="button" onClick={() => { setBulkResults(null); setBulkOp({ op: "archive", label: "Archive Eligible Groups", tone: "danger" }); }} className="zk-btn zk-btn-destructive zk-btn-sm">Archive Eligible</button>
+              </>
+            )}
+            {module === "emergency" && (
+              <>
+                <button type="button" onClick={() => { setBulkResults(null); setBulkOp({ op: "remind_repay", label: "Send Repayment Reminders", tone: "warning" }); }} className="zk-btn zk-btn-secondary zk-btn-sm">Repayment Reminder</button>
+                <button type="button" onClick={() => { setBulkResults(null); setBulkOp({ op: "cancel", label: "Cancel Unapproved Requests", tone: "danger" }); }} className="zk-btn zk-btn-destructive zk-btn-sm">Cancel Eligible</button>
+              </>
+            )}
+            {module === "zythuna" && (
+              <>
+                <button type="button" onClick={() => { setBulkResults(null); setBulkOp({ op: "remind_dues", label: "Send Contribution Reminders", tone: "warning" }); }} className="zk-btn zk-btn-secondary zk-btn-sm">Contribution Reminder</button>
+                <button type="button" onClick={() => { setBulkResults(null); setBulkOp({ op: "cancel_pending", label: "Cancel Pending Contributions", tone: "danger" }); }} className="zk-btn zk-btn-destructive zk-btn-sm">Cancel Pending</button>
+              </>
+            )}
+            {module === "expenses" && (
+              <>
+                <button type="button" onClick={() => { setBulkResults(null); setBulkOp({ op: "cancel_submitted", label: "Cancel Submitted Expenses", tone: "warning" }); }} className="zk-btn zk-btn-secondary zk-btn-sm">Cancel Submitted</button>
+                <button type="button" onClick={() => { setBulkResults(null); setBulkOp({ op: "delete_draft", label: "Delete Expense Drafts", tone: "danger" }); }} className="zk-btn zk-btn-destructive zk-btn-sm">Delete Drafts</button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       <LiveState error={query.error} scope={config[module].title} onRetry={() => void query.refetch()}>
         <section className="zk-card overflow-hidden p-0">
           <div className="zk-scroll overflow-x-auto">
-            <table className="zk-table min-w-[780px]">
+            <table className="zk-table min-w-[820px]">
               <thead>
                 <tr>
+                  <th className="w-10">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select all ${module} rows`}
+                      checked={rows.length > 0 && selectedIds.length === rows.length}
+                      onChange={(e) => setSelectedIds(e.target.checked ? rows.map((r) => String(r["id"])) : [])}
+                      className="size-4 accent-[var(--brand-700)]"
+                    />
+                  </th>
                   {columns.map((column) => (
                     <th key={column}>{column}</th>
                   ))}
@@ -1319,22 +1940,46 @@ function DomainTable({
               <tbody>
                 {query.isLoading ? (
                   <tr>
-                    <td colSpan={columns.length} className="py-10 text-center" style={{ color: "var(--ink-500)" }}>
+                    <td colSpan={columns.length + 1} className="py-10 text-center" style={{ color: "var(--ink-500)" }}>
                       Loading live records…
                     </td>
                   </tr>
-                ) : query.data?.rows.length ? (
-                  query.data.rows.map((row) => {
+                ) : rows.length ? (
+                  rows.map((row) => {
                     const id = String(row["id"]);
+                    const checked = selectedIds.includes(id);
+                    const checkCell = (
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select row ${id}`}
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedIds((prev) =>
+                              checked ? prev.filter((x) => x !== id) : [...prev, id],
+                            )
+                          }
+                          className="size-4 accent-[var(--brand-700)]"
+                        />
+                      </td>
+                    );
+
                     if (module === "chit") {
                       return (
                         <tr key={id} className="cursor-pointer" onClick={() => onSelectChitGroup(id)}>
+                          {checkCell}
                           <td className="font-semibold">{String(row["name"])}</td>
-                          <td className="uppercase text-[12px]">{String(row["receiver_method"] ?? row["auction_method"] ?? "spin")}</td>
+                          <td className="uppercase text-[12px]">{String(row["receiver_method"] ?? row["auction_method"] ?? "hybrid")}</td>
+                          <td className="text-[12px]">{String(row["member_slots"] ?? 12)} slots · {String(row["total_cycles"] ?? 12)} cycles</td>
                           <td>{String(row["due_day"] ?? 24)}th</td>
-                          <td className="font-semibold tabular-nums">{formatMoney(row["monthly_installment_paise"])}</td>
+                          <td className="font-semibold tabular-nums">
+                            {formatMoney(row["monthly_installment_paise"])}
+                            <span className="ml-1 text-[11px] font-normal" style={{ color: "var(--ink-500)" }}>
+                              (Pot {formatMoney(row["pot_paise"])})
+                            </span>
+                          </td>
                           <td><StatusBadge status={String(row["status"])} /></td>
-                          <td>
+                          <td onClick={(e) => e.stopPropagation()}>
                             <button type="button" onClick={() => onSelectChitGroup(id)} className="zk-btn zk-btn-primary zk-btn-sm" style={{ height: 28, fontSize: 11.5 }}>
                               Open &amp; Draw
                             </button>
@@ -1346,19 +1991,73 @@ function DomainTable({
                       const stage = String(row["stage"] ?? "");
                       return (
                         <tr key={id}>
-                          <td className="font-mono text-[12px]">{String(row["reference"])}</td>
+                          {checkCell}
+                          <td className="font-mono text-[12px]">
+                            <button type="button" onClick={() => setDetailRow(row)} className="hover:underline">
+                              {String(row["reference"])}
+                            </button>
+                          </td>
                           <td className="font-medium">{String((row["members"] as JsonRecord | null)?.["full_name"] ?? "—")}</td>
                           <td className="font-semibold tabular-nums">{formatMoney(row["amount_requested_paise"])}</td>
                           <td><StatusBadge status={stage} /></td>
                           <td style={{ color: "var(--ink-500)" }}>{formatDate(row["created_at"] as string)}</td>
                           <td>
-                            {stage === "submitted" || stage === "review" ? (
-                              <div className="flex gap-1.5">
-                                <button type="button" onClick={() => emergencyMutation.mutate({ id, action: "approve" })} className="zk-btn zk-btn-primary zk-btn-sm" style={{ height: 28, fontSize: 11.5 }}>Approve</button>
-                                <button type="button" onClick={() => emergencyMutation.mutate({ id, action: "reject" })} className="zk-btn zk-btn-secondary zk-btn-sm" style={{ height: 28, fontSize: 11.5, color: "var(--danger)" }}>Reject</button>
-                              </div>
-                            ) : stage === "approved" ? (
-                              <button type="button" onClick={() => emergencyMutation.mutate({ id, action: "disburse" })} className="zk-btn zk-btn-primary zk-btn-sm" style={{ height: 28, fontSize: 11.5 }}>Disburse</button>
+                            <div className="flex flex-wrap gap-1.5">
+                              {stage === "draft" ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditDraftId(id);
+                                    setDraftCatOrReason(String(row["reason_code"] ?? "medical"));
+                                    setDraftAmount(String(Number(row["amount_requested_paise"] ?? 0) / 100));
+                                    setDraftVendorOrTerm(String(row["term_months"] ?? 12));
+                                    setDraftNote(String(row["note"] ?? ""));
+                                    setDraftSubmitNow(true);
+                                    setDraftOpen(true);
+                                  }}
+                                  className="zk-btn zk-btn-secondary zk-btn-sm"
+                                  style={{ height: 28, fontSize: 11.5 }}
+                                >
+                                  Edit / Submit
+                                </button>
+                              ) : null}
+                              {(stage === "submitted" || stage === "review") ? (
+                                <>
+                                  <button type="button" onClick={() => emergencyMutation.mutate({ id, action: "approve" })} className="zk-btn zk-btn-primary zk-btn-sm" style={{ height: 28, fontSize: 11.5 }}>Approve</button>
+                                  <button type="button" onClick={() => emergencyMutation.mutate({ id, action: "reject" })} className="zk-btn zk-btn-secondary zk-btn-sm" style={{ height: 28, fontSize: 11.5, color: "var(--danger)" }}>Reject</button>
+                                </>
+                              ) : stage === "approved" ? (
+                                <button type="button" onClick={() => emergencyMutation.mutate({ id, action: "disburse" })} className="zk-btn zk-btn-primary zk-btn-sm" style={{ height: 28, fontSize: 11.5 }}>Disburse</button>
+                              ) : null}
+                              <button type="button" onClick={() => setDetailRow(row)} className="zk-btn zk-btn-ghost zk-btn-sm" style={{ height: 28, fontSize: 11.5 }}>
+                                Details
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    }
+                    if (module === "zythuna") {
+                      const zfStatus = String(row["status"] ?? "");
+                      return (
+                        <tr key={id}>
+                          {checkCell}
+                          <td className="font-medium">{String((row["members"] as JsonRecord | null)?.["full_name"] ?? "—")}</td>
+                          <td>{String(row["cycle_month"])}</td>
+                          <td className="font-semibold tabular-nums">{formatMoney(row["amount_paise"])}</td>
+                          <td><StatusBadge status={zfStatus} /></td>
+                          <td style={{ color: "var(--ink-500)" }}>{formatDate(row["created_at"] as string)}</td>
+                          <td>
+                            {zfStatus === "pending" ? (
+                              <button
+                                type="button"
+                                disabled={zfCancelMutation.isPending}
+                                onClick={() => zfCancelMutation.mutate({ id, reason: "Cancelled by administrator" })}
+                                className="zk-btn zk-btn-secondary zk-btn-sm"
+                                style={{ height: 28, fontSize: 11.5, color: "var(--danger)" }}
+                              >
+                                Cancel Pending
+                              </button>
                             ) : (
                               <span className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>—</span>
                             )}
@@ -1366,43 +2065,59 @@ function DomainTable({
                         </tr>
                       );
                     }
-                    if (module === "zythuna") {
-                      return (
-                        <tr key={id}>
-                          <td className="font-medium">{String((row["members"] as JsonRecord | null)?.["full_name"] ?? "—")}</td>
-                          <td>{String(row["cycle_month"])}</td>
-                          <td className="font-semibold tabular-nums">{formatMoney(row["amount_paise"])}</td>
-                          <td><StatusBadge status={String(row["status"])} /></td>
-                          <td style={{ color: "var(--ink-500)" }}>{formatDate(row["created_at"] as string)}</td>
-                        </tr>
-                      );
-                    }
                     const expStatus = String(row["status"] ?? "");
                     return (
                       <tr key={id}>
-                        <td className="font-mono text-[12px]">{String(row["reference"])}</td>
+                        {checkCell}
+                        <td className="font-mono text-[12px]">
+                          <button type="button" onClick={() => setDetailRow(row)} className="hover:underline">
+                            {String(row["reference"])}
+                          </button>
+                        </td>
                         <td className="font-medium">{String((row["members"] as JsonRecord | null)?.["full_name"] ?? "—")}</td>
                         <td>{String(row["vendor"] ?? "—")}</td>
                         <td className="font-semibold tabular-nums">{formatMoney(row["amount_paise"])}</td>
                         <td><StatusBadge status={expStatus} /></td>
                         <td>
-                          {expStatus === "pending" ? (
-                            <div className="flex gap-1.5">
-                              <button type="button" onClick={() => expenseMutation.mutate({ id, action: "approve" })} className="zk-btn zk-btn-primary zk-btn-sm" style={{ height: 28, fontSize: 11.5 }}>Approve</button>
-                              <button type="button" onClick={() => expenseMutation.mutate({ id, action: "reject" })} className="zk-btn zk-btn-secondary zk-btn-sm" style={{ height: 28, fontSize: 11.5, color: "var(--danger)" }}>Reject</button>
-                            </div>
-                          ) : expStatus === "approved" ? (
-                            <button type="button" onClick={() => expenseMutation.mutate({ id, action: "pay" })} className="zk-btn zk-btn-primary zk-btn-sm" style={{ height: 28, fontSize: 11.5 }}>Pay</button>
-                          ) : (
-                            <span className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>—</span>
-                          )}
+                          <div className="flex flex-wrap gap-1.5">
+                            {expStatus === "draft" ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditDraftId(id);
+                                  setDraftAmount(String(Number(row["amount_paise"] ?? 0) / 100));
+                                  setDraftVendorOrTerm(String(row["vendor"] ?? ""));
+                                  setDraftFund((String(row["fund_module"] ?? "general") as "general" | "chit" | "emergency" | "zythuna"));
+                                  setDraftHasReceipt(Boolean(row["has_receipt"]));
+                                  setDraftNote(String(row["note"] ?? ""));
+                                  setDraftSubmitNow(true);
+                                  setDraftOpen(true);
+                                }}
+                                className="zk-btn zk-btn-secondary zk-btn-sm"
+                                style={{ height: 28, fontSize: 11.5 }}
+                              >
+                                Edit / Submit
+                              </button>
+                            ) : null}
+                            {expStatus === "pending" ? (
+                              <>
+                                <button type="button" onClick={() => expenseMutation.mutate({ id, action: "approve" })} className="zk-btn zk-btn-primary zk-btn-sm" style={{ height: 28, fontSize: 11.5 }}>Approve</button>
+                                <button type="button" onClick={() => expenseMutation.mutate({ id, action: "reject" })} className="zk-btn zk-btn-secondary zk-btn-sm" style={{ height: 28, fontSize: 11.5, color: "var(--danger)" }}>Reject</button>
+                              </>
+                            ) : expStatus === "approved" ? (
+                              <button type="button" onClick={() => expenseMutation.mutate({ id, action: "pay" })} className="zk-btn zk-btn-primary zk-btn-sm" style={{ height: 28, fontSize: 11.5 }}>Pay</button>
+                            ) : null}
+                            <button type="button" onClick={() => setDetailRow(row)} className="zk-btn zk-btn-ghost zk-btn-sm" style={{ height: 28, fontSize: 11.5 }}>
+                              Details
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
                   })
                 ) : (
                   <tr>
-                    <td colSpan={columns.length} className="py-10 text-center" style={{ color: "var(--ink-500)" }}>
+                    <td colSpan={columns.length + 1} className="py-10 text-center" style={{ color: "var(--ink-500)" }}>
                       No live records yet.
                     </td>
                   </tr>
@@ -1413,6 +2128,180 @@ function DomainTable({
           <Pagination page={page} count={query.data?.count ?? 0} onPage={onPage} />
         </section>
       </LiveState>
+
+      <BulkPreviewPanel
+        open={Boolean(bulkOp)}
+        onClose={() => {
+          setBulkOp(null);
+          setBulkResults(null);
+        }}
+        title={bulkOp?.label ?? "Bulk Action"}
+        subtitle="Each selected row is validated by domain permissions and posted-record guards."
+        eligibleCount={selectedIds.length}
+        tone={bulkOp?.tone ?? "warning"}
+        isSubmitting={bulkDomainMutation.isPending}
+        results={bulkResults}
+        confirmLabel={bulkOp?.label ?? "Execute"}
+        onConfirm={(r, reqId) => bulkDomainMutation.mutate({ r, reqId })}
+      />
+
+      {/* Draft Create/Edit SidePanel (Expenses / Emergency) */}
+      <SidePanel
+        open={draftOpen}
+        onClose={() => {
+          setDraftOpen(false);
+          setEditDraftId(null);
+        }}
+        eyebrow={module === "expenses" ? "Expense Lifecycle" : "Emergency Assistance"}
+        title={editDraftId ? `Edit ${module === "expenses" ? "Expense" : "Emergency"} Draft` : `New ${module === "expenses" ? "Expense" : "Emergency"} Draft`}
+        subtitle="Unsubmitted drafts can be edited or deleted; once submitted/posted they become immutable."
+        size="sm"
+        dirty={Boolean(draftAmount || draftNote)}
+        footer={
+          <>
+            <button type="button" onClick={() => setDraftOpen(false)} className="zk-btn zk-btn-secondary">Cancel</button>
+            <button
+              type="button"
+              disabled={!draftAmount || (!editDraftId && !draftMemberId) || saveDraftMutation.isPending}
+              onClick={() => saveDraftMutation.mutate()}
+              className="zk-btn zk-btn-primary"
+            >
+              {saveDraftMutation.isPending ? "Saving..." : draftSubmitNow ? "Save & Submit" : "Save Draft"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {!editDraftId && (
+            <label className="grid gap-1 text-[12px] font-medium">
+              {module === "expenses" ? "Requester / Member" : "Member"}
+              <select value={draftMemberId} onChange={(e) => setDraftMemberId(e.target.value)} className="zk-select">
+                <option value="">Select member...</option>
+                {(membersLookup.data ?? []).map((m) => (
+                  <option key={m.id} value={m.id}>{m.full_name}</option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {module === "expenses" ? (
+            !editDraftId && (
+              <label className="grid gap-1 text-[12px] font-medium">
+                Expense Category
+                <select value={draftCatOrReason} onChange={(e) => setDraftCatOrReason(e.target.value)} className="zk-select">
+                  <option value="">Select category...</option>
+                  {(expenseCatsLookup.data ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </label>
+            )
+          ) : (
+            <label className="grid gap-1 text-[12px] font-medium">
+              Reason Code
+              <select value={draftCatOrReason} onChange={(e) => setDraftCatOrReason(e.target.value)} className="zk-select">
+                <option value="medical">Medical Emergency</option>
+                <option value="education">Education</option>
+                <option value="family">Family Hardship</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+          )}
+
+          <label className="grid gap-1 text-[12px] font-medium">
+            Amount (₹)
+            <input type="number" min="1" value={draftAmount} onChange={(e) => setDraftAmount(e.target.value)} className="zk-input" />
+          </label>
+
+          {module === "expenses" ? (
+            <>
+              <label className="grid gap-1 text-[12px] font-medium">
+                Vendor
+                <input value={draftVendorOrTerm} onChange={(e) => setDraftVendorOrTerm(e.target.value)} className="zk-input" />
+              </label>
+              <label className="grid gap-1 text-[12px] font-medium">
+                Fund Scope
+                <select value={draftFund} onChange={(e) => setDraftFund(e.target.value as "general" | "chit" | "emergency" | "zythuna")} className="zk-select">
+                  <option value="general">General</option>
+                  <option value="chit">Chit</option>
+                  <option value="emergency">Emergency</option>
+                  <option value="zythuna">Zytuna</option>
+                </select>
+              </label>
+              <label className="inline-flex items-center gap-2 text-[12px]">
+                <input type="checkbox" checked={draftHasReceipt} onChange={(e) => setDraftHasReceipt(e.target.checked)} className="size-4 accent-[var(--brand-700)]" />
+                Receipt attached (mandatory above ₹1,000)
+              </label>
+            </>
+          ) : (
+            <label className="grid gap-1 text-[12px] font-medium">
+              Repayment Term (months)
+              <input type="number" min="1" max="60" value={draftVendorOrTerm} onChange={(e) => setDraftVendorOrTerm(e.target.value)} className="zk-input" />
+            </label>
+          )}
+
+          <label className="grid gap-1 text-[12px] font-medium">
+            Note
+            <textarea rows={2} value={draftNote} onChange={(e) => setDraftNote(e.target.value)} className="zk-textarea" />
+          </label>
+          <label className="inline-flex items-center gap-2 text-[12px]">
+            <input type="checkbox" checked={draftSubmitNow} onChange={(e) => setDraftSubmitNow(e.target.checked)} className="size-4 accent-[var(--brand-700)]" />
+            Submit immediately for review (uncheck to save as draft)
+          </label>
+        </div>
+      </SidePanel>
+
+      {/* Row Detail / Safe Cancel SidePanel */}
+      <SidePanel
+        open={Boolean(detailRow)}
+        onClose={() => {
+          setDetailRow(null);
+          setCancelReason("");
+        }}
+        eyebrow={module === "expenses" ? "Expense Record" : "Emergency Request"}
+        title={String(detailRow?.["reference"] ?? "Record Details")}
+        size="sm"
+        footer={<button type="button" onClick={() => setDetailRow(null)} className="zk-btn zk-btn-secondary">Close</button>}
+      >
+        {detailRow && (
+          <div className="space-y-4 text-[12.5px]">
+            <div className="zk-card space-y-1.5 p-3">
+              <p><strong>Member:</strong> {String((detailRow["members"] as JsonRecord | null)?.["full_name"] ?? "—")}</p>
+              <p><strong>Amount:</strong> {formatMoney(detailRow["amount_paise"] ?? detailRow["amount_requested_paise"])}</p>
+              <p><strong>Status:</strong> {String(detailRow["status"] ?? detailRow["stage"] ?? "")}</p>
+              {Boolean(detailRow["note"]) && <p><strong>Note:</strong> {String(detailRow["note"])}</p>}
+            </div>
+
+            {((module === "expenses" && ["draft", "pending"].includes(String(detailRow["status"]))) ||
+              (module === "emergency" && ["draft", "submitted", "review"].includes(String(detailRow["stage"])))) && (
+              <div className="space-y-2">
+                <ConfirmActionBanner
+                  title="Cancel unposted record?"
+                  description="Posted or disbursed financial entries cannot be cancelled here."
+                  tone="danger"
+                  reason={cancelReason}
+                  onReasonChange={setCancelReason}
+                />
+                <button
+                  type="button"
+                  disabled={cancelReason.trim().length < 3}
+                  onClick={() => {
+                    const rid = String(detailRow["id"]);
+                    if (module === "expenses") {
+                      expenseMutation.mutate({ id: rid, action: "cancel", reason: cancelReason });
+                    } else {
+                      emergencyMutation.mutate({ id: rid, action: "cancel", reason: cancelReason });
+                    }
+                  }}
+                  className="zk-btn zk-btn-destructive w-full"
+                >
+                  Confirm Cancellation
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </SidePanel>
     </div>
   );
 }
@@ -1421,9 +2310,11 @@ export function LiveMoneyModulePage({ module }: { module: ModuleKey }) {
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
   const [entryOpen, setEntryOpen] = useState(false);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [createChitOpen, setCreateChitOpen] = useState(false);
   const [selectedChitGroupId, setSelectedChitGroupId] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<string | null>(null);
+  const [voidReason, setVoidReason] = useState("");
   const queryClient = useQueryClient();
 
   const permission = useQuery({
@@ -1442,12 +2333,14 @@ export function LiveMoneyModulePage({ module }: { module: ModuleKey }) {
   });
 
   const voidMutation = useMutation({
-    mutationFn: (id: string) => financeRepo.void(id, "Voided by administrator"),
+    mutationFn: (id: string) => financeRepo.void(id, voidReason.trim() || "Voided by administrator"),
     onSuccess: () => {
       toast.success("Transaction reversed via immutable reversal.");
       void queryClient.invalidateQueries({ queryKey: ["money"] });
       setVoiding(null);
+      setVoidReason("");
     },
+    onError: (err) => toast.error(toFinanceError(err).message),
   });
 
   const initialCategory =
@@ -1526,6 +2419,7 @@ export function LiveMoneyModulePage({ module }: { module: ModuleKey }) {
           page={page}
           onPage={setPage}
           onVoid={setVoiding}
+          onOpenCategories={() => setCategoriesOpen(true)}
         />
       )}
 
@@ -1547,37 +2441,50 @@ export function LiveMoneyModulePage({ module }: { module: ModuleKey }) {
         />
       )}
 
+      <ManageCategoriesPanel open={categoriesOpen} onClose={() => setCategoriesOpen(false)} />
+
       {createChitOpen && <CreateChitGroupDialog onClose={() => setCreateChitOpen(false)} />}
 
-      {voiding && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-sm"
-          style={{ background: "var(--overlay)" }}
-        >
-          <div className="zk-card w-full max-w-sm p-6" style={{ boxShadow: "var(--shadow-lift)" }}>
-            <h2 className="text-[18px] font-semibold" style={{ color: "var(--ink-900)" }}>Void transaction?</h2>
-            <p className="mt-2 text-[13px]" style={{ color: "var(--ink-500)" }}>
-              This creates an immutable reversal; it never deletes the original record.
+      <SidePanel
+        open={Boolean(voiding)}
+        onClose={() => {
+          setVoiding(null);
+          setVoidReason("");
+        }}
+        eyebrow="Immutable Reversal"
+        title="Void transaction?"
+        subtitle="This creates an immutable reversal; it never deletes the original record."
+        size="sm"
+        dirty={voidReason.trim().length > 0}
+        footer={
+          <>
+            <button type="button" onClick={() => setVoiding(null)} className="zk-btn zk-btn-secondary">Cancel</button>
+            <button
+              type="button"
+              onClick={() => voiding && voidMutation.mutate(voiding)}
+              disabled={voidMutation.isPending || voidReason.trim().length < 3}
+              className="zk-btn zk-btn-destructive"
+            >
+              {voidMutation.isPending ? "Voiding…" : "Void"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <ConfirmActionBanner
+            title="Post mirrored reversal entry"
+            description="Original transaction and ledger entries remain immutable. A new ZF-RV reversal transaction will be created."
+            reason={voidReason}
+            onReasonChange={setVoidReason}
+            tone="danger"
+          />
+          {voidMutation.error && (
+            <p className="text-[12.5px]" style={{ color: "var(--danger)" }}>
+              {voidMutation.error.message}
             </p>
-            {voidMutation.error && (
-              <p className="mt-3 text-[12.5px]" style={{ color: "var(--danger)" }}>
-                {voidMutation.error.message}
-              </p>
-            )}
-            <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setVoiding(null)} className="zk-btn zk-btn-secondary">Cancel</button>
-              <button
-                type="button"
-                onClick={() => voidMutation.mutate(voiding)}
-                disabled={voidMutation.isPending}
-                className="zk-btn zk-btn-destructive"
-              >
-                {voidMutation.isPending ? "Voiding…" : "Void"}
-              </button>
-            </div>
-          </div>
+          )}
         </div>
-      )}
+      </SidePanel>
     </div>
   );
 }

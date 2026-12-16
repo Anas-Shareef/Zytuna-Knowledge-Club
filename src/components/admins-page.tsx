@@ -2,10 +2,12 @@ import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
-  ChevronLeft,
-  ChevronRight,
   Copy,
+  KeyRound,
+  Layers,
   Loader2,
+  LogOut,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -14,14 +16,25 @@ import {
   UserPlus,
   Users,
   UserX,
-  X,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import { LiveState } from "@/components/live-money-pages";
 import { useSupabaseSession } from "@/components/supabase-session-gate";
-import { PageHeader, RoleChip, StatCard, StatusPill } from "@/components/ui-kit";
 import {
-  ADMIN_PAGE_SIZE,
+  BulkPreviewPanel,
+  EmptyState,
+  EnhancedTable,
+  PageHeader,
+  RoleChip,
+  SidePanel,
+  StatCard,
+  StatusPill,
+  type BulkActionDef,
+  type BulkResultItem,
+  type EnhancedColumn,
+} from "@/components/ui-kit";
+import {
   adminRepo,
   groupPermissions,
   splitPermissionKey,
@@ -29,11 +42,11 @@ import {
   type AdminRow,
   type MemberCandidate,
   type PermissionOption,
+  type RoleTemplate,
 } from "@/lib/admins-repositories";
-import { financeRepo } from "@/lib/finance-repositories";
-import { FinanceError } from "@/lib/finance-errors";
+import { FinanceError, toFinanceError } from "@/lib/finance-errors";
 import { formatDate } from "@/lib/money";
-import { isSupabaseConfigured } from "@/lib/supabase";
+import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 
 /**
  * Super Admin > Admins — Calm Ledger · Teal.
@@ -110,43 +123,9 @@ function Dialog({
   children: ReactNode;
 }) {
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto p-4 backdrop-blur-sm sm:items-center"
-      style={{ background: "var(--overlay)" }}
-      onMouseDown={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onMouseDown={(event) => event.stopPropagation()}
-        className="zk-card my-8 w-full max-w-lg p-6"
-        style={{ boxShadow: "var(--shadow-lift)" }}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-[18px] font-semibold" style={{ color: "var(--ink-900)" }}>
-              {title}
-            </h2>
-            {description && (
-              <p className="mt-1 text-[12.5px]" style={{ color: "var(--ink-500)" }}>
-                {description}
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="zk-icon-btn border-0 bg-transparent"
-            style={{ width: 32, height: 32 }}
-          >
-            <X size={16} />
-          </button>
-        </div>
-        <div className="mt-4">{children}</div>
-      </div>
-    </div>
+    <SidePanel open onClose={onClose} title={title} subtitle={description} size="md">
+      {children}
+    </SidePanel>
   );
 }
 
@@ -426,31 +405,40 @@ export function AddAdminDialog({
 function PermissionsDialog({
   row,
   catalog,
+  templates,
   onClose,
 }: {
   row: AdminRow;
   catalog: PermissionOption[];
+  templates: RoleTemplate[];
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<Set<string>>(() => new Set(row.permissions ?? []));
+  const [templateCode, setTemplateCode] = useState(templates[0]?.code ?? "financial_manager");
   const [reason, setReason] = useState("");
 
   const mutation = useMutation({
     mutationFn: () => adminRepo.setPermissions(row.user_id, [...selected], reason),
     onSuccess: () => {
+      toast.success("Permissions updated.");
       void queryClient.invalidateQueries({ queryKey: ["admin"] });
       onClose();
     },
   });
 
   const templateMutation = useMutation({
-    mutationFn: () => financeRepo.adminApplyTemplate(row.user_id, "financial_manager"),
-    onSuccess: () => {
+    mutationFn: () => adminRepo.applyTemplate(row.user_id, templateCode, "merge"),
+    onSuccess: (added) => {
+      toast.success(`Template applied (${added} permissions added).`);
       void queryClient.invalidateQueries({ queryKey: ["admin"] });
       onClose();
     },
+    onError: (err) => toast.error(toFinanceError(err).message),
   });
+
+  const activeTemplates = templates.filter((t) => t.is_active);
+  const chosenTemplate = activeTemplates.find((t) => t.code === templateCode);
 
   return (
     <Dialog
@@ -459,19 +447,44 @@ function PermissionsDialog({
       onClose={onClose}
     >
       <div className="space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] px-3 py-2" style={{ background: "var(--brand-50)", border: "1px solid var(--border)" }}>
-          <span className="text-[12px] font-medium" style={{ color: "var(--ink-700)" }}>
-            Quick preset: Financial Manager (Chit draws, approvals, wallets, expenses)
-          </span>
-          <button
-            type="button"
-            disabled={templateMutation.isPending}
-            onClick={() => templateMutation.mutate()}
-            className="zk-btn zk-btn-secondary zk-btn-sm"
-          >
-            {templateMutation.isPending ? <Loader2 size={13} className="animate-spin" /> : null}
-            Apply Financial Manager
-          </button>
+        <div className="space-y-2 rounded-[10px] px-3 py-2.5" style={{ background: "var(--brand-50)", border: "1px solid var(--border)" }}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[12px] font-semibold" style={{ color: "var(--ink-900)" }}>
+              Apply Role Template
+            </span>
+            <div className="flex items-center gap-2">
+              <select
+                value={templateCode}
+                onChange={(e) => setTemplateCode(e.target.value)}
+                className="zk-select"
+                style={{ height: 30, width: 170, fontSize: 12 }}
+              >
+                {activeTemplates.length === 0 ? (
+                  <option value="financial_manager">Financial Manager</option>
+                ) : (
+                  activeTemplates.map((t) => (
+                    <option key={t.code} value={t.code}>
+                      {t.name}
+                    </option>
+                  ))
+                )}
+              </select>
+              <button
+                type="button"
+                disabled={templateMutation.isPending}
+                onClick={() => templateMutation.mutate()}
+                className="zk-btn zk-btn-secondary zk-btn-sm"
+              >
+                {templateMutation.isPending ? <Loader2 size={13} className="animate-spin" /> : null}
+                Apply
+              </button>
+            </div>
+          </div>
+          {chosenTemplate ? (
+            <p className="text-[11px]" style={{ color: "var(--ink-500)" }}>
+              Grants {chosenTemplate.permissions.length} permissions ({chosenTemplate.description ?? chosenTemplate.name}).
+            </p>
+          ) : null}
         </div>
         <PermissionPicker
           catalog={catalog}
@@ -508,6 +521,154 @@ function PermissionsDialog({
         </div>
       </div>
     </Dialog>
+  );
+}
+
+function AdminDetailsPanel({
+  row,
+  onClose,
+}: {
+  row: AdminRow;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [fullName, setFullName] = useState(row.full_name ?? "");
+  const [phone, setPhone] = useState("");
+  const [tempPassword, setTempPassword] = useState("");
+  const [pwReason, setPwReason] = useState("");
+  const [revokeReason, setRevokeReason] = useState("");
+
+  const profileMutation = useMutation({
+    mutationFn: () => adminRepo.updateProfile({ userId: row.user_id, fullName, phone }),
+    onSuccess: () => {
+      toast.success("Admin details updated.");
+      void queryClient.invalidateQueries({ queryKey: ["admin"] });
+      onClose();
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const resetPwMutation = useMutation({
+    mutationFn: () => adminRepo.resetTempPassword(row.user_id, tempPassword, pwReason),
+    onSuccess: () => {
+      toast.success("Temporary password reset and active sessions revoked.");
+      setTempPassword("");
+      setPwReason("");
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const revokeMutation = useMutation({
+    mutationFn: () => adminRepo.revokeSessions(row.user_id, revokeReason),
+    onSuccess: () => {
+      toast.success("Admin sessions revoked.");
+      setRevokeReason("");
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  return (
+    <SidePanel
+      open
+      onClose={onClose}
+      eyebrow="Admin Account"
+      title={row.full_name ?? row.email ?? "Admin Details"}
+      subtitle={row.email ?? undefined}
+      size="md"
+      footer={
+        <button type="button" onClick={onClose} className="zk-btn zk-btn-secondary">
+          Close
+        </button>
+      }
+    >
+      <div className="space-y-6">
+        <div className="space-y-3 rounded-[12px] p-4" style={{ border: "1px solid var(--border)" }}>
+          <h3 className="m-0 text-[14px] font-semibold" style={{ color: "var(--ink-900)" }}>
+            Non-privileged Profile Fields
+          </h3>
+          <label className="grid gap-1 text-[12px] font-medium" style={{ color: "var(--ink-700)" }}>
+            Full Name
+            <input value={fullName} onChange={(e) => setFullName(e.target.value)} className="zk-input" />
+          </label>
+          <label className="grid gap-1 text-[12px] font-medium" style={{ color: "var(--ink-700)" }}>
+            Phone
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Optional phone update" className="zk-input" />
+          </label>
+          <button
+            type="button"
+            disabled={profileMutation.isPending}
+            onClick={() => profileMutation.mutate()}
+            className="zk-btn zk-btn-primary zk-btn-sm"
+          >
+            {profileMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : null}
+            Save details
+          </button>
+        </div>
+
+        {row.role !== "super_admin" ? (
+          <>
+            <div className="space-y-3 rounded-[12px] p-4" style={{ border: "1px solid var(--border)" }}>
+              <h3 className="m-0 flex items-center gap-1.5 text-[14px] font-semibold" style={{ color: "var(--ink-900)" }}>
+                <KeyRound size={14} /> Reset Temporary Password
+              </h3>
+              <div className="flex gap-2">
+                <input
+                  value={tempPassword}
+                  onChange={(e) => setTempPassword(e.target.value)}
+                  placeholder="Min 10 characters"
+                  className="zk-input flex-1 font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setTempPassword(generatePassword())}
+                  className="zk-btn zk-btn-secondary zk-btn-sm"
+                >
+                  Generate
+                </button>
+              </div>
+              <input
+                value={pwReason}
+                onChange={(e) => setPwReason(e.target.value)}
+                placeholder="Reason (required for audit)"
+                className="zk-input"
+              />
+              <button
+                type="button"
+                disabled={tempPassword.length < 10 || pwReason.trim().length < 3 || resetPwMutation.isPending}
+                onClick={() => resetPwMutation.mutate()}
+                className="zk-btn zk-btn-secondary zk-btn-sm"
+              >
+                Reset password &amp; revoke sessions
+              </button>
+            </div>
+
+            <div className="space-y-3 rounded-[12px] p-4" style={{ border: "1px solid var(--border)" }}>
+              <h3 className="m-0 flex items-center gap-1.5 text-[14px] font-semibold" style={{ color: "var(--ink-900)" }}>
+                <LogOut size={14} /> Revoke Active Sessions
+              </h3>
+              <input
+                value={revokeReason}
+                onChange={(e) => setRevokeReason(e.target.value)}
+                placeholder="Reason for session revocation"
+                className="zk-input"
+              />
+              <button
+                type="button"
+                disabled={revokeReason.trim().length < 3 || revokeMutation.isPending}
+                onClick={() => revokeMutation.mutate()}
+                className="zk-btn zk-btn-destructive zk-btn-sm"
+              >
+                Revoke all sessions
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="text-[12px]" style={{ color: "var(--ink-500)" }}>
+            Super Admin password and session controls are protected.
+          </p>
+        )}
+      </div>
+    </SidePanel>
   );
 }
 
@@ -712,196 +873,6 @@ function PromoteMemberDialog({
   );
 }
 
-function AdminsTable({
-  rows,
-  loading,
-  currentUserId,
-  onEdit,
-  onConfirm,
-}: {
-  rows: AdminRow[];
-  loading: boolean;
-  currentUserId: string | null;
-  onEdit: (row: AdminRow) => void;
-  onConfirm: (row: AdminRow, kind: "suspend" | "reactivate" | "remove") => void;
-}) {
-  return (
-    <div className="zk-scroll overflow-x-auto">
-      <table className="zk-table min-w-[920px]">
-        <thead>
-          <tr>
-            <th>Admin</th>
-            <th>Role</th>
-            <th>Status</th>
-            <th>Permissions</th>
-            <th>Last sign-in</th>
-            <th>Created</th>
-            <th className="text-right">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {loading ? (
-            Array.from({ length: 4 }).map((_, idx) => (
-              <tr key={idx}>
-                <td colSpan={7}>
-                  <div className="zk-skeleton h-7 w-full" />
-                </td>
-              </tr>
-            ))
-          ) : rows.length === 0 ? (
-            <tr>
-              <td colSpan={7} className="py-12 text-center text-[13px]" style={{ color: "var(--ink-500)" }}>
-                No admins match this view. Use “Add admin” to create the first one.
-              </td>
-            </tr>
-          ) : (
-            rows.map((row) => {
-              const isSelf = row.user_id === currentUserId;
-              const isSuper = row.role === "super_admin";
-              const initials = (row.full_name ?? row.email ?? "AD")
-                .split(" ")
-                .map((p) => p[0])
-                .filter(Boolean)
-                .slice(0, 2)
-                .join("")
-                .toUpperCase();
-
-              return (
-                <tr key={row.user_id}>
-                  <td>
-                    <div className="flex items-center gap-3">
-                      <span
-                        className="flex size-9 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
-                        style={{ background: "var(--brand-100)", color: "var(--brand-800)" }}
-                      >
-                        {initials}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 font-semibold" style={{ color: "var(--ink-900)" }}>
-                          <span className="truncate">{row.full_name ?? "Unnamed admin"}</span>
-                          {isSelf && (
-                            <span className="zk-pill zk-pill-brand" style={{ padding: "1px 7px", fontSize: 10 }}>
-                              You
-                            </span>
-                          )}
-                        </div>
-                        <span className="block truncate text-[12px]" style={{ color: "var(--ink-500)" }}>
-                          {row.email ?? "No email on file"}
-                        </span>
-                      </div>
-                    </div>
-                  </td>
-                  <td>
-                    <RoleChip role={row.role} />
-                  </td>
-                  <td>
-                    <StatusPill status={row.status} />
-                  </td>
-                  <td>
-                    {isSuper ? (
-                      <span className="text-[12px] font-semibold" style={{ color: "var(--brand-700)" }}>
-                        All modules
-                      </span>
-                    ) : (
-                      <PermissionChips permissions={row.permissions} />
-                    )}
-                  </td>
-                  <td style={{ color: "var(--ink-500)" }}>
-                    {row.last_sign_in_at ? formatDate(row.last_sign_in_at) : "Never"}
-                  </td>
-                  <td style={{ color: "var(--ink-500)" }}>{formatDate(row.created_at)}</td>
-                  <td className="text-right">
-                    {isSuper ? (
-                      <span className="text-[11.5px]" style={{ color: "var(--ink-400)" }}>
-                        Protected
-                      </span>
-                    ) : (
-                      <div className="flex flex-wrap justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onEdit(row)}
-                          className="zk-btn zk-btn-ghost zk-btn-sm"
-                          style={{ height: 30, fontSize: 12, color: "var(--brand-700)" }}
-                        >
-                          Permissions
-                        </button>
-                        {row.status === "suspended" ? (
-                          <button
-                            type="button"
-                            onClick={() => onConfirm(row, "reactivate")}
-                            className="zk-btn zk-btn-ghost zk-btn-sm"
-                            style={{ height: 30, fontSize: 12, color: "var(--success)" }}
-                          >
-                            Reactivate
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onConfirm(row, "suspend")}
-                            className="zk-btn zk-btn-ghost zk-btn-sm"
-                            style={{ height: 30, fontSize: 12, color: "var(--warning)" }}
-                          >
-                            Suspend
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => onConfirm(row, "remove")}
-                          className="zk-btn zk-btn-ghost zk-btn-sm"
-                          style={{ height: 30, fontSize: 12, color: "var(--danger)" }}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              );
-            })
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function Pagination({ page, count, onPage }: { page: number; count: number; onPage: (page: number) => void }) {
-  return (
-    <div
-      className="flex items-center justify-between px-4 py-3 text-[12px]"
-      style={{ borderTop: "1px solid var(--divider)", color: "var(--ink-500)" }}
-    >
-      <span>
-        {count
-          ? `${page * ADMIN_PAGE_SIZE + 1}–${Math.min((page + 1) * ADMIN_PAGE_SIZE, count)} of ${count}`
-          : "0 admins"}
-      </span>
-      <span className="flex gap-1.5">
-        <button
-          type="button"
-          disabled={page === 0}
-          onClick={() => onPage(page - 1)}
-          className="zk-icon-btn"
-          style={{ width: 32, height: 32 }}
-          aria-label="Previous page"
-        >
-          <ChevronLeft size={14} />
-        </button>
-        <button
-          type="button"
-          disabled={(page + 1) * ADMIN_PAGE_SIZE >= count}
-          onClick={() => onPage(page + 1)}
-          className="zk-icon-btn"
-          style={{ width: 32, height: 32 }}
-          aria-label="Next page"
-        >
-          <ChevronRight size={14} />
-        </button>
-      </span>
-    </div>
-  );
-}
-
 function AdminsHeader({
   onRefresh,
   onAdd,
@@ -947,17 +918,28 @@ export function AdminsPage() {
   const { session } = useSupabaseSession();
   const queryClient = useQueryClient();
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [status, setStatus] = useState("");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [addOpen, setAddOpen] = useState(false);
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [editing, setEditing] = useState<AdminRow | null>(null);
+  const [detailTarget, setDetailTarget] = useState<AdminRow | null>(null);
   const [confirming, setConfirming] = useState<{
     row: AdminRow;
     kind: "suspend" | "reactivate" | "remove";
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [bulkPanel, setBulkPanel] = useState<{
+    op: "suspend" | "reactivate" | "remove" | "apply_template" | "revoke_sessions";
+    rows: AdminRow[];
+    preflight: { id: string; label: string; eligible: boolean; reason: string }[];
+  } | null>(null);
+  const [bulkTemplateCode, setBulkTemplateCode] = useState("financial_manager");
+  const [bulkTemplateMode, setBulkTemplateMode] = useState<"merge" | "replace">("merge");
+  const [bulkResults, setBulkResults] = useState<BulkResultItem[] | null>(null);
 
   const stats = useQuery({
     queryKey: ["admin", "stats"],
@@ -979,10 +961,70 @@ export function AdminsPage() {
     staleTime: 30 * 60_000,
   });
 
+  const templatesQuery = useQuery({
+    queryKey: ["admin", "templates"],
+    enabled: isSupabaseConfigured,
+    retry: false,
+    queryFn: async (): Promise<RoleTemplate[]> => {
+      const { data, error } = await requireSupabase()
+        .from("admin_role_templates")
+        .select("*")
+        .eq("is_active", true)
+        .order("name");
+      if (error) return [];
+      return (data ?? []) as RoleTemplate[];
+    },
+  });
+
   const activity = useQuery({
     queryKey: ["admin", "activity"],
     queryFn: () => adminRepo.activity(8),
     enabled: isSupabaseConfigured,
+  });
+
+  const preflightMutation = useMutation({
+    mutationFn: async ({
+      op,
+      rows,
+    }: {
+      op: "suspend" | "reactivate" | "remove" | "apply_template" | "revoke_sessions";
+      rows: AdminRow[];
+    }) => {
+      const preflight = await adminRepo.bulkPreflight(
+        rows.map((r) => r.user_id),
+        op,
+      );
+      return { op, rows, preflight };
+    },
+    onSuccess: (res) => {
+      setBulkResults(null);
+      setBulkPanel(res);
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const bulkExecuteMutation = useMutation({
+    mutationFn: async ({ reason, requestId }: { reason: string; requestId: string }) => {
+      if (!bulkPanel) throw new Error("No bulk operation");
+      const eligibleIds = bulkPanel.preflight.filter((p) => p.eligible).map((p) => p.id);
+      return adminRepo.bulkExecute({
+        ids: eligibleIds,
+        operation: bulkPanel.op,
+        patch:
+          bulkPanel.op === "apply_template"
+            ? { template_code: bulkTemplateCode, mode: bulkTemplateMode }
+            : {},
+        reason,
+        requestId,
+      });
+    },
+    onSuccess: (res) => {
+      setBulkResults(res.results);
+      setSelectedIds(new Set());
+      void queryClient.invalidateQueries({ queryKey: ["admin"] });
+      toast.success("Admin bulk action applied.");
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
   });
 
   const refreshAll = () => {
@@ -1033,6 +1075,168 @@ export function AdminsPage() {
     );
   }
 
+  const currentUserId = session?.user.id ?? null;
+  const rows = list.data?.rows ?? [];
+  const templates = templatesQuery.data ?? [];
+
+  const columns: EnhancedColumn<AdminRow>[] = [
+    {
+      key: "admin",
+      label: "Admin",
+      minWidth: 220,
+      render: (row) => {
+        const isSelf = row.user_id === currentUserId;
+        const initials = (row.full_name ?? row.email ?? "AD")
+          .split(" ")
+          .map((p) => p[0])
+          .filter(Boolean)
+          .slice(0, 2)
+          .join("")
+          .toUpperCase();
+        return (
+          <div className="flex items-center gap-3">
+            <span
+              className="flex size-9 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
+              style={{ background: "var(--brand-100)", color: "var(--brand-800)" }}
+            >
+              {initials}
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 font-semibold" style={{ color: "var(--ink-900)" }}>
+                <span className="truncate">{row.full_name ?? "Unnamed admin"}</span>
+                {isSelf && (
+                  <span className="zk-pill zk-pill-brand" style={{ padding: "1px 7px", fontSize: 10 }}>
+                    You
+                  </span>
+                )}
+              </div>
+              <span className="block truncate text-[12px]" style={{ color: "var(--ink-500)" }}>
+                {row.email ?? "No email on file"}
+              </span>
+            </div>
+          </div>
+        );
+      },
+    },
+    { key: "role", label: "Role", render: (row) => <RoleChip role={row.role} /> },
+    { key: "status", label: "Status", render: (row) => <StatusPill status={row.status} /> },
+    {
+      key: "permissions",
+      label: "Permissions",
+      render: (row) =>
+        row.role === "super_admin" ? (
+          <span className="text-[12px] font-semibold" style={{ color: "var(--brand-700)" }}>
+            All modules
+          </span>
+        ) : (
+          <PermissionChips permissions={row.permissions} />
+        ),
+    },
+    {
+      key: "last_sign_in_at",
+      label: "Last sign-in",
+      render: (row) => (
+        <span style={{ color: "var(--ink-500)" }}>
+          {row.last_sign_in_at ? formatDate(row.last_sign_in_at) : "Never"}
+        </span>
+      ),
+    },
+    {
+      key: "created_at",
+      label: "Created",
+      defaultHidden: true,
+      render: (row) => <span style={{ color: "var(--ink-500)" }}>{formatDate(row.created_at)}</span>,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      stickyRight: true,
+      render: (row) =>
+        row.role === "super_admin" ? (
+          <button type="button" onClick={() => setDetailTarget(row)} className="zk-btn zk-btn-ghost zk-btn-sm">
+            Details
+          </button>
+        ) : (
+          <div className="flex flex-wrap justify-end gap-1.5">
+            <button type="button" onClick={() => setDetailTarget(row)} className="zk-btn zk-btn-ghost zk-btn-sm">
+              <Pencil size={12} /> Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditing(row)}
+              className="zk-btn zk-btn-ghost zk-btn-sm"
+              style={{ color: "var(--brand-700)" }}
+            >
+              Permissions
+            </button>
+            {row.status === "suspended" ? (
+              <button
+                type="button"
+                onClick={() => setConfirming({ row, kind: "reactivate" })}
+                className="zk-btn zk-btn-ghost zk-btn-sm"
+                style={{ color: "var(--success)" }}
+              >
+                Reactivate
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirming({ row, kind: "suspend" })}
+                className="zk-btn zk-btn-ghost zk-btn-sm"
+                style={{ color: "var(--warning)" }}
+              >
+                Suspend
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setConfirming({ row, kind: "remove" })}
+              className="zk-btn zk-btn-ghost zk-btn-sm"
+              style={{ color: "var(--danger)" }}
+            >
+              Remove
+            </button>
+          </div>
+        ),
+    },
+  ];
+
+  const bulkActions: BulkActionDef<AdminRow>[] = [
+    {
+      key: "apply_template",
+      label: "Apply template",
+      icon: <Layers size={13} />,
+      tone: "primary",
+      onTrigger: (sel) => preflightMutation.mutate({ op: "apply_template", rows: sel }),
+    },
+    {
+      key: "suspend",
+      label: "Suspend",
+      icon: <UserX size={13} />,
+      onTrigger: (sel) => preflightMutation.mutate({ op: "suspend", rows: sel }),
+    },
+    {
+      key: "reactivate",
+      label: "Reactivate",
+      icon: <UserCheck size={13} />,
+      onTrigger: (sel) => preflightMutation.mutate({ op: "reactivate", rows: sel }),
+    },
+    {
+      key: "revoke_sessions",
+      label: "Revoke sessions",
+      icon: <LogOut size={13} />,
+      onTrigger: (sel) => preflightMutation.mutate({ op: "revoke_sessions", rows: sel }),
+    },
+    {
+      key: "remove",
+      label: "Remove rights",
+      icon: <UserX size={13} />,
+      tone: "destructive",
+      onTrigger: (sel) => preflightMutation.mutate({ op: "remove", rows: sel }),
+    },
+  ];
+
   return (
     <div className="space-y-5">
       <AdminsHeader
@@ -1079,34 +1283,26 @@ export function AdminsPage() {
       )}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,0.34fr)]">
-        <section className="zk-card overflow-hidden p-0">
-          <div
-            className="flex flex-wrap items-center gap-3 p-4"
-            style={{ borderBottom: "1px solid var(--divider)" }}
-          >
-            <div className="relative min-w-[220px] flex-1">
-              <Search
-                size={15}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-                style={{ color: "var(--ink-400)" }}
-              />
-              <input
-                value={search}
-                onChange={(event) => {
-                  setPage(0);
-                  setSearch(event.target.value);
-                }}
-                placeholder="Search name or email"
-                className="zk-input pl-9"
-              />
-            </div>
+        <EnhancedTable
+          rows={rows}
+          getRowId={(r) => r.user_id}
+          isRowSelectable={(r) => r.role !== "super_admin" && r.user_id !== currentUserId}
+          columns={columns}
+          loading={list.isLoading}
+          search={search}
+          onSearchChange={(val) => {
+            setPage(0);
+            setSearch(val);
+          }}
+          searchPlaceholder="Search admin name or email"
+          filterSlot={
             <select
               value={status}
               onChange={(event) => {
                 setPage(0);
                 setStatus(event.target.value);
               }}
-              className="zk-select w-auto min-w-[160px]"
+              className="zk-select w-auto min-w-[140px]"
             >
               {STATUS_FILTERS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -1114,18 +1310,27 @@ export function AdminsPage() {
                 </option>
               ))}
             </select>
-          </div>
-          <AdminsTable
-            rows={list.data?.rows ?? []}
-            loading={list.isLoading}
-            currentUserId={session?.user.id ?? null}
-            onEdit={(row) => setEditing(row)}
-            onConfirm={(row, kind) => setConfirming({ row, kind })}
-          />
-          <Pagination page={page} count={list.data?.count ?? 0} onPage={setPage} />
-        </section>
+          }
+          page={page}
+          pageSize={pageSize}
+          totalCount={list.data?.count ?? 0}
+          onPageChange={setPage}
+          onPageSizeChange={(s) => {
+            setPageSize(s);
+            setPage(0);
+          }}
+          selectedIds={selectedIds}
+          onSelectedIdsChange={setSelectedIds}
+          bulkActions={bulkActions}
+          emptyState={
+            <EmptyState
+              title="No admins match this view"
+              message="Use Add admin to create the first staff account."
+            />
+          }
+        />
 
-        <section className="zk-card">
+        <section className="zk-card h-fit">
           <h2 className="flex items-center gap-2 text-[16px] font-semibold" style={{ color: "var(--ink-900)" }}>
             <ShieldCheck size={17} style={{ color: "var(--brand-700)" }} /> Recent admin activity
           </h2>
@@ -1174,11 +1379,54 @@ export function AdminsPage() {
         />
       )}
       {editing && catalog.data && (
-        <PermissionsDialog row={editing} catalog={catalog.data} onClose={() => setEditing(null)} />
+        <PermissionsDialog row={editing} catalog={catalog.data} templates={templates} onClose={() => setEditing(null)} />
       )}
+      {detailTarget && <AdminDetailsPanel row={detailTarget} onClose={() => setDetailTarget(null)} />}
       {confirming && (
         <ConfirmAdminAction row={confirming.row} kind={confirming.kind} onClose={() => setConfirming(null)} />
       )}
+
+      <BulkPreviewPanel
+        open={Boolean(bulkPanel)}
+        onClose={() => {
+          setBulkPanel(null);
+          setBulkResults(null);
+        }}
+        title={bulkPanel ? `Bulk Admin · ${bulkPanel.op.replace("_", " ")}` : "Bulk Admin Action"}
+        subtitle="Self-action and Super Admin accounts are automatically protected."
+        eligibleCount={bulkPanel ? bulkPanel.preflight.filter((p) => p.eligible).length : 0}
+        blockedItems={bulkPanel ? bulkPanel.preflight.filter((p) => !p.eligible).map((p) => ({ id: p.id, label: p.label, reason: p.reason })) : []}
+        tone={bulkPanel?.op === "remove" || bulkPanel?.op === "suspend" ? "danger" : "warning"}
+        isSubmitting={bulkExecuteMutation.isPending}
+        results={bulkResults}
+        onConfirm={(reason, requestId) => bulkExecuteMutation.mutate({ reason, requestId })}
+      >
+        {bulkPanel?.op === "apply_template" ? (
+          <div className="space-y-2.5">
+            <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
+              Permission Template
+              <select value={bulkTemplateCode} onChange={(e) => setBulkTemplateCode(e.target.value)} className="zk-select">
+                {templates.length === 0 ? (
+                  <option value="financial_manager">Financial Manager</option>
+                ) : (
+                  templates.map((t) => (
+                    <option key={t.code} value={t.code}>
+                      {t.name} ({t.permissions.length} perms)
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
+              Assignment Mode
+              <select value={bulkTemplateMode} onChange={(e) => setBulkTemplateMode(e.target.value as "merge" | "replace")} className="zk-select">
+                <option value="merge">Merge (add template permissions to existing grants)</option>
+                <option value="replace">Replace (overwrite existing grants with template)</option>
+              </select>
+            </label>
+          </div>
+        ) : null}
+      </BulkPreviewPanel>
     </div>
   );
 }
