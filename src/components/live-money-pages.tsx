@@ -1,4 +1,5 @@
 import { Component, useMemo, useState, type ErrorInfo, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -14,13 +15,16 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Trash2,
   Unlock,
+  Users,
   WalletCards,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AreaTrendChart } from "@/components/charts";
+import { RecordChitPaymentPanel } from "@/components/chit-payment-panel";
 import { ChitGroupDetailPanel, CreateChitGroupDialog } from "@/components/chit-spin-panel";
 import {
   InlineCreateCategoryBox,
@@ -105,14 +109,14 @@ const config: Record<ModuleKey, ModuleConfig> = {
   },
   chit: {
     title: "Chit fund",
-    subtitle: "Groups, collection cycles, spin/manual receiver draws, payouts, and defaults.",
+    subtitle: "Member-registry chit schemes, monthly cycle collections, draws, payouts, and reconciled flows.",
     rpcModule: "chit",
-    primary: "New chit group",
+    primary: "New chit scheme",
     stats: [
-      { label: "Active groups", field: "active_groups" },
-      { label: "Members enrolled", field: "members_enrolled" },
+      { label: "Approved participants", field: "approved_participants" },
+      { label: "Active scheme roster", field: "members_enrolled" },
       { label: "Collected this cycle", field: "collected_this_cycle_paise", money: true },
-      { label: "Defaulters", field: "defaulters" },
+      { label: "Eligible receivers", field: "eligible_receivers_count" },
     ],
   },
   emergency: {
@@ -250,11 +254,175 @@ function KpiStrip({ module, values }: { module: ModuleKey; values: JsonRecord | 
   );
 }
 
+function ChitInflowOutflowSection() {
+  const [groupId, setGroupId] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [grain, setGrain] = useState<"month" | "day">("month");
+
+  const groupsQuery = useQuery({
+    queryKey: ["money", "chit", "groups-filter"],
+    queryFn: () => financeRepo.chitGroups(0, true),
+    enabled: isSupabaseConfigured,
+  });
+
+  const flowQuery = useQuery({
+    queryKey: ["money", "chit", "flow-summary", groupId, fromDate, toDate, grain],
+    queryFn: () =>
+      financeRepo.chitFlowSummary({
+        groupId: groupId || null,
+        from: fromDate || null,
+        to: toDate || null,
+        grain,
+      }),
+    enabled: isSupabaseConfigured,
+  });
+
+  const flow = flowQuery.data;
+  const chartPoints = useMemo(
+    () =>
+      (flow?.series ?? []).map((b) => ({
+        label: b.label || b.bucket,
+        primary: Math.round(b.inflow_paise / 100),
+        secondary: Math.round(b.outflow_paise / 100),
+      })),
+    [flow?.series],
+  );
+
+  return (
+    <LiveState
+      error={flowQuery.error}
+      scope="Chit inflow and outflow"
+      onRetry={() => void flowQuery.refetch()}
+    >
+      <div className="space-y-4">
+        <div className="zk-card flex flex-wrap items-end justify-between gap-3 p-4">
+          <div>
+            <h2 className="m-0 text-[15px] font-semibold" style={{ color: "var(--ink-900)" }}>
+              Reconciled Chit Inflow &amp; Outflow
+            </h2>
+            <p className="mt-0.5 text-[12px]" style={{ color: "var(--ink-500)" }}>
+              Only verified posted ledger legs count toward inflow, outflow, and closing balance. Opening + Net Flows = Closing Balance.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="grid gap-1 text-[11px] font-medium" style={{ color: "var(--ink-600)" }}>
+              Scheme Scope
+              <select value={groupId} onChange={(e) => setGroupId(e.target.value)} className="zk-select h-8 text-[12px]">
+                <option value="">All Chit Schemes</option>
+                {(groupsQuery.data?.rows ?? []).map((g) => (
+                  <option key={String(g["id"])} value={String(g["id"])}>
+                    {String(g["name"])} ({String(g["status"])})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1 text-[11px] font-medium" style={{ color: "var(--ink-600)" }}>
+              From
+              <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="zk-input h-8 text-[12px]" />
+            </label>
+            <label className="grid gap-1 text-[11px] font-medium" style={{ color: "var(--ink-600)" }}>
+              To
+              <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="zk-input h-8 text-[12px]" />
+            </label>
+            <label className="grid gap-1 text-[11px] font-medium" style={{ color: "var(--ink-600)" }}>
+              Bucket
+              <select value={grain} onChange={(e) => setGrain(e.target.value as "month" | "day")} className="zk-select h-8 text-[12px]">
+                <option value="month">Monthly</option>
+                <option value="day">Daily</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {flow && flow.unattributed_legacy_paise !== 0 ? (
+          <div className="rounded-[12px] border px-4 py-2.5 text-[12px]" style={{ borderColor: "var(--warning)", background: "var(--warning-bg)", color: "var(--warning)" }}>
+            <strong>Legacy attribution notice:</strong> {formatMoney(flow.unattributed_legacy_paise)} in historical FUND-CHIT entries have no chit group tag and remain preserved at the fund level without fabricated scheme assignment.
+          </div>
+        ) : null}
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="zk-card p-3">
+            <p className="text-[11px]" style={{ color: "var(--ink-500)" }}>Opening Balance</p>
+            <p className="mt-0.5 text-[15px] font-bold tabular-nums">{formatMoney(flow?.opening_balance_paise ?? 0)}</p>
+          </div>
+          <div className="zk-card p-3">
+            <p className="text-[11px]" style={{ color: "var(--ink-500)" }}>Posted Inflow</p>
+            <p className="mt-0.5 text-[15px] font-bold tabular-nums" style={{ color: "var(--success)" }}>{formatMoney(flow?.inflow_total_paise ?? 0)}</p>
+            {(flow?.inflow_wallet_transfer_paise ?? 0) > 0 ? (
+              <p className="text-[10.5px]" style={{ color: "var(--ink-500)" }}>
+                Ext {formatMoney(flow?.inflow_external_paise ?? 0)} · Wallet {formatMoney(flow?.inflow_wallet_transfer_paise ?? 0)}
+              </p>
+            ) : null}
+          </div>
+          <div className="zk-card p-3">
+            <p className="text-[11px]" style={{ color: "var(--ink-500)" }}>Posted Outflow</p>
+            <p className="mt-0.5 text-[15px] font-bold tabular-nums">{formatMoney(flow?.outflow_paise ?? 0)}</p>
+          </div>
+          <div className="zk-card p-3">
+            <p className="text-[11px]" style={{ color: "var(--ink-500)" }}>Closing Balance</p>
+            <p className="mt-0.5 text-[15px] font-bold tabular-nums" style={{ color: "var(--brand-700)" }}>{formatMoney(flow?.closing_balance_paise ?? 0)}</p>
+          </div>
+          <div className="zk-card p-3">
+            <p className="text-[11px]" style={{ color: "var(--ink-500)" }}>Pending Approval</p>
+            <p className="mt-0.5 text-[15px] font-bold tabular-nums">{formatMoney(flow?.pending_approval_paise ?? 0)}</p>
+          </div>
+          <div className="zk-card p-3">
+            <p className="text-[11px]" style={{ color: "var(--ink-500)" }}>Outstanding Dues</p>
+            <p className="mt-0.5 text-[15px] font-bold tabular-nums">{formatMoney(flow?.outstanding_paise ?? 0)}</p>
+            <p className="text-[10.5px]" style={{ color: "var(--ink-500)" }}>of {formatMoney(flow?.expected_paise ?? 0)}</p>
+          </div>
+        </div>
+
+        <AreaTrendChart
+          title="Posted Chit Inflow & Outflow"
+          headlineLabel={groupId ? "Filtered scheme inflow" : "Total chit posted inflow"}
+          headlineValue={formatMoney(flow?.inflow_total_paise ?? 0, { compact: true })}
+          primaryLabel="Posted Inflow"
+          secondaryLabel="Posted Outflow"
+          points={chartPoints}
+        />
+
+        {(flow?.series ?? []).length > 0 ? (
+          <section className="zk-card overflow-hidden p-0">
+            <div className="zk-scroll overflow-x-auto">
+              <table className="zk-table min-w-[600px] text-[12px]">
+                <thead>
+                  <tr>
+                    <th>Period</th>
+                    <th className="text-right">External Inflow</th>
+                    <th className="text-right">Wallet Transfers</th>
+                    <th className="text-right">Outflow</th>
+                    <th className="text-right">Reversals</th>
+                    <th className="text-right">Net Flow</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(flow?.series ?? []).map((b) => (
+                    <tr key={b.bucket}>
+                      <td className="font-medium">{b.label}</td>
+                      <td className="text-right tabular-nums">{formatMoney(b.external_inflow_paise)}</td>
+                      <td className="text-right tabular-nums">{formatMoney(b.wallet_transfer_paise)}</td>
+                      <td className="text-right tabular-nums">{formatMoney(b.outflow_paise)}</td>
+                      <td className="text-right tabular-nums">{formatMoney(b.reversal_net_paise)}</td>
+                      <td className="text-right font-semibold tabular-nums">{formatMoney(b.net_paise)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
+      </div>
+    </LiveState>
+  );
+}
+
 function InflowChart({ module }: { module: ModuleKey }) {
   const query = useQuery({
     queryKey: ["money", module, "series"],
     queryFn: () => financeRepo.series(config[module].rpcModule),
-    enabled: isSupabaseConfigured,
+    enabled: isSupabaseConfigured && module !== "chit",
   });
   const points = useMemo(
     () =>
@@ -275,6 +443,10 @@ function InflowChart({ module }: { module: ModuleKey }) {
       }),
     [query.data],
   );
+
+  if (module === "chit") {
+    return <ChitInflowOutflowSection />;
+  }
 
   const totalInflow = points.reduce((sum, p) => sum + p.primary, 0);
 
@@ -1567,6 +1739,7 @@ function DomainTable({
   const [distPreview, setDistPreview] = useState<{ member_id: string; full_name: string; share_paise: number }[] | null>(null);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [chitSectionFilter, setChitSectionFilter] = useState<"all" | "active" | "draft" | "completed">("all");
   const [bulkOp, setBulkOp] = useState<{ op: string; label: string; tone: "warning" | "danger" } | null>(null);
   const [bulkResults, setBulkResults] = useState<BulkResultItem[] | null>(null);
 
@@ -1726,13 +1899,26 @@ function DomainTable({
     onError: (err) => toast.error(toFinanceError(err).message),
   });
 
+  const chitDeletePreviewQuery = useQuery({
+    queryKey: ["money", "chit", "delete-preview", selectedIds],
+    enabled: isSupabaseConfigured && module === "chit" && bulkOp?.op === "delete_groups" && selectedIds.length > 0,
+    queryFn: () => financeRepo.chitDeleteGroupPreview(selectedIds),
+  });
+
   const bulkDomainMutation = useMutation({
     mutationFn: async ({ r, reqId }: { r: string; reqId: string }) => {
       if (!bulkOp) throw new Error("No operation selected");
       if (module === "chit") {
+        if (bulkOp.op === "delete_groups") {
+          const eligibleIds = (chitDeletePreviewQuery.data ?? [])
+            .filter((p) => p.eligible)
+            .map((p) => p.id);
+          if (eligibleIds.length === 0) throw new Error("No selected chit groups are eligible for permanent deletion.");
+          return financeRepo.chitBulkDeleteGroups(eligibleIds, r, reqId);
+        }
         return financeRepo.chitBulkGroupAction({
           ids: selectedIds,
-          operation: bulkOp.op as "archive" | "edit_draft" | "remind_dues",
+          operation: bulkOp.op as "edit_draft" | "remind_dues",
           reason: r,
           requestId: reqId,
         });
@@ -1784,7 +1970,16 @@ function DomainTable({
     setDraftOpen(true);
   };
 
-  const rows = query.data?.rows ?? [];
+  const allRows = query.data?.rows ?? [];
+  const rows = useMemo(() => {
+    if (module !== "chit" || chitSectionFilter === "all") return allRows;
+    return allRows.filter((r) => {
+      const st = String(r["status"] ?? "");
+      if (chitSectionFilter === "active") return st === "active";
+      if (chitSectionFilter === "draft") return st === "draft" || st === "enrolling";
+      return st === "completed" || st === "cancelled" || st === "archived";
+    });
+  }, [allRows, module, chitSectionFilter]);
   const exportCsv = () => {
     const targetRows = selectedIds.length > 0 ? rows.filter((r) => selectedIds.includes(String(r["id"]))) : rows;
     if (targetRows.length === 0) return;
@@ -1868,6 +2063,29 @@ function DomainTable({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
+          {module === "chit" && (
+            <div className="flex flex-wrap gap-1" role="tablist" aria-label="Chit scheme sections">
+              {(
+                [
+                  ["all", "All Schemes"],
+                  ["active", "Active"],
+                  ["draft", "Draft & Enrolling"],
+                  ["completed", "Completed & Legacy"],
+                ] as const
+              ).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="tab"
+                  aria-selected={chitSectionFilter === k}
+                  onClick={() => setChitSectionFilter(k)}
+                  className={chitSectionFilter === k ? "zk-btn zk-btn-primary zk-btn-sm" : "zk-btn zk-btn-secondary zk-btn-sm"}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          )}
           {(module === "expenses" || module === "emergency") && (
             <button type="button" onClick={openNewDraft} className="zk-btn zk-btn-secondary zk-btn-sm">
               <Plus size={13} /> New {module === "expenses" ? "Expense Draft" : "Emergency Draft"}
@@ -1892,7 +2110,9 @@ function DomainTable({
             {module === "chit" && (
               <>
                 <button type="button" onClick={() => { setBulkResults(null); setBulkOp({ op: "remind_dues", label: "Send Chit Dues Reminders", tone: "warning" }); }} className="zk-btn zk-btn-secondary zk-btn-sm">Send Dues Reminder</button>
-                <button type="button" onClick={() => { setBulkResults(null); setBulkOp({ op: "archive", label: "Archive Eligible Groups", tone: "danger" }); }} className="zk-btn zk-btn-destructive zk-btn-sm">Archive Eligible</button>
+                <button type="button" onClick={() => { setBulkResults(null); setBulkOp({ op: "delete_groups", label: "Delete Selected Chit Groups", tone: "danger" }); }} className="zk-btn zk-btn-destructive zk-btn-sm">
+                  <Trash2 size={13} /> Delete Selected Groups
+                </button>
               </>
             )}
             {module === "emergency" && (
@@ -1965,12 +2185,26 @@ function DomainTable({
                     );
 
                     if (module === "chit") {
+                      const st = String(row["status"] ?? "");
+                      const actionLabel =
+                        st === "draft" || st === "enrolling"
+                          ? "Continue Setup"
+                          : st === "active"
+                            ? "Open Cycle"
+                            : "View History";
                       return (
                         <tr key={id} className="cursor-pointer" onClick={() => onSelectChitGroup(id)}>
                           {checkCell}
-                          <td className="font-semibold">{String(row["name"])}</td>
+                          <td className="font-semibold">
+                            {String(row["name"])}
+                            {Number(row["commission_bp"] ?? 0) > 0 || (st === "active" && Number(row["member_slots"]) !== Number(row["total_cycles"])) ? (
+                              <span className="ml-2 rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ background: "var(--surface-muted)", color: "var(--ink-600)" }}>
+                                Legacy
+                              </span>
+                            ) : null}
+                          </td>
                           <td className="uppercase text-[12px]">{String(row["receiver_method"] ?? row["auction_method"] ?? "hybrid")}</td>
-                          <td className="text-[12px]">{String(row["member_slots"] ?? 12)} slots · {String(row["total_cycles"] ?? 12)} cycles</td>
+                          <td className="text-[12px]">{String(row["member_slots"] ?? 0)} participant(s) · {String(row["total_cycles"] ?? 0)} cycles</td>
                           <td>{String(row["due_day"] ?? 24)}th</td>
                           <td className="font-semibold tabular-nums">
                             {formatMoney(row["monthly_installment_paise"])}
@@ -1978,10 +2212,10 @@ function DomainTable({
                               (Pot {formatMoney(row["pot_paise"])})
                             </span>
                           </td>
-                          <td><StatusBadge status={String(row["status"])} /></td>
+                          <td><StatusBadge status={st} /></td>
                           <td onClick={(e) => e.stopPropagation()}>
                             <button type="button" onClick={() => onSelectChitGroup(id)} className="zk-btn zk-btn-primary zk-btn-sm" style={{ height: 28, fontSize: 11.5 }}>
-                              Open &amp; Draw
+                              {actionLabel}
                             </button>
                           </td>
                         </tr>
@@ -2136,10 +2370,25 @@ function DomainTable({
           setBulkResults(null);
         }}
         title={bulkOp?.label ?? "Bulk Action"}
-        subtitle="Each selected row is validated by domain permissions and posted-record guards."
-        eligibleCount={selectedIds.length}
+        subtitle={
+          bulkOp?.op === "delete_groups"
+            ? "Only empty/uncommitted draft chit groups without payments, ledger transactions, draws, or payouts can be permanently deleted."
+            : "Each selected row is validated by domain permissions and posted-record guards."
+        }
+        eligibleCount={
+          bulkOp?.op === "delete_groups"
+            ? (chitDeletePreviewQuery.data ?? []).filter((p) => p.eligible).length
+            : selectedIds.length
+        }
+        blockedItems={
+          bulkOp?.op === "delete_groups"
+            ? (chitDeletePreviewQuery.data ?? [])
+                .filter((p) => !p.eligible)
+                .map((p) => ({ id: p.id, label: `${p.name} (${p.status})`, reason: p.reason }))
+            : undefined
+        }
         tone={bulkOp?.tone ?? "warning"}
-        isSubmitting={bulkDomainMutation.isPending}
+        isSubmitting={bulkDomainMutation.isPending || (bulkOp?.op === "delete_groups" && chitDeletePreviewQuery.isLoading)}
         results={bulkResults}
         confirmLabel={bulkOp?.label ?? "Execute"}
         onConfirm={(r, reqId) => bulkDomainMutation.mutate({ r, reqId })}
@@ -2312,6 +2561,7 @@ export function LiveMoneyModulePage({ module }: { module: ModuleKey }) {
   const [entryOpen, setEntryOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [createChitOpen, setCreateChitOpen] = useState(false);
+  const [recordChitPaymentOpen, setRecordChitPaymentOpen] = useState(false);
   const [selectedChitGroupId, setSelectedChitGroupId] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState("");
@@ -2326,6 +2576,16 @@ export function LiveMoneyModulePage({ module }: { module: ModuleKey }) {
   });
 
   const allowed = !isSupabaseConfigured || permission.isError || permission.data === true;
+  const chitActiveQuickQuery = useQuery({
+    queryKey: ["money", "chit", "quick-active"],
+    queryFn: () => financeRepo.chitGroups(0, false),
+    enabled: isSupabaseConfigured && allowed && module === "chit",
+  });
+  const firstActiveChitGroupId = useMemo(() => {
+    const active = (chitActiveQuickQuery.data?.rows ?? []).find((g) => String(g["status"]) === "active");
+    return active ? String(active["id"]) : null;
+  }, [chitActiveQuickQuery.data?.rows]);
+
   const kpis = useQuery({
     queryKey: ["money", module, "kpis"],
     queryFn: () => financeRepo.kpis[module](),
@@ -2380,6 +2640,31 @@ export function LiveMoneyModulePage({ module }: { module: ModuleKey }) {
         }
         actions={
           <>
+            {module === "chit" && (
+              <>
+                <Link to={"/super-admin/members" as never} className="zk-btn zk-btn-secondary zk-btn-sm">
+                  <Users size={14} /> Manage Participants
+                </Link>
+                {firstActiveChitGroupId ? (
+                  <button
+                    type="button"
+                    disabled={!isSupabaseConfigured}
+                    onClick={() => setSelectedChitGroupId(firstActiveChitGroupId)}
+                    className="zk-btn zk-btn-secondary zk-btn-sm"
+                  >
+                    Open Current Cycle
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={!isSupabaseConfigured}
+                  onClick={() => setRecordChitPaymentOpen(true)}
+                  className="zk-btn zk-btn-secondary zk-btn-sm"
+                >
+                  Record Payment
+                </button>
+              </>
+            )}
             <button
               type="button"
               disabled={!isSupabaseConfigured}
@@ -2444,6 +2729,15 @@ export function LiveMoneyModulePage({ module }: { module: ModuleKey }) {
       <ManageCategoriesPanel open={categoriesOpen} onClose={() => setCategoriesOpen(false)} />
 
       {createChitOpen && <CreateChitGroupDialog onClose={() => setCreateChitOpen(false)} />}
+
+      <RecordChitPaymentPanel
+        open={recordChitPaymentOpen}
+        onClose={() => setRecordChitPaymentOpen(false)}
+        onSuccess={() => {
+          void queryClient.invalidateQueries({ queryKey: ["money", "chit"] });
+          void kpis.refetch();
+        }}
+      />
 
       <SidePanel
         open={Boolean(voiding)}

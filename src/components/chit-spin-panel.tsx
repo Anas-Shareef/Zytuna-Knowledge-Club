@@ -25,10 +25,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { RecordChitPaymentPanel, type ChitInstallmentOption } from "@/components/chit-payment-panel";
 import { ConfirmActionBanner, EmptyState, SidePanel, StatusPill } from "@/components/ui-kit";
 import { toFinanceError } from "@/lib/finance-errors";
-import { financeRepo } from "@/lib/finance-repositories";
+import { financeRepo, type ChitDraftRosterPreview } from "@/lib/finance-repositories";
 import { formatDateIN, formatDateTimeIN, formatINR, formatPaise } from "@/lib/format";
+import { isSupabaseConfigured } from "@/lib/supabase";
 import { rupeesToPaise } from "@/lib/money";
 
 const WHEEL_TOKENS = [
@@ -185,11 +187,16 @@ export function SpinWheelSvg({
  * CreateChitGroupDialog (Zero-commission 4-section right-side panel)
  * ========================================================================== */
 
-export function CreateChitGroupDialog({ onClose }: { onClose: () => void }) {
+export function CreateChitGroupDialog({
+  onClose,
+  initialPreview,
+}: {
+  onClose: () => void;
+  initialPreview?: ChitDraftRosterPreview;
+}) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [memberSlots, setMemberSlots] = useState("12");
   const [installment, setInstallment] = useState("500");
   const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dueDay, setDueDay] = useState("24");
@@ -200,8 +207,24 @@ export function CreateChitGroupDialog({ onClose }: { onClose: () => void }) {
   const [requirePaidUp, setRequirePaidUp] = useState(true);
   const [excludePriorReceivers, setExcludePriorReceivers] = useState(true);
   const [allContinuePaying, setAllContinuePaying] = useState(true);
+  const [activateNow, setActivateNow] = useState(false);
+  const [rosterTab, setRosterTab] = useState<"included" | "excluded">("included");
 
-  const slotsNum = Math.max(2, Math.min(120, Math.round(Number(memberSlots) || 0)));
+  const previewQuery = useQuery({
+    queryKey: ["money", "chit", "draft-roster-preview"],
+    enabled: isSupabaseConfigured && !initialPreview,
+    queryFn: () => financeRepo.chitDraftRosterPreview(null),
+  });
+
+  const rosterPreview: ChitDraftRosterPreview = initialPreview ??
+    previewQuery.data ?? {
+      included: [],
+      excluded: [],
+      participant_count: 0,
+      total_cycles: 0,
+    };
+
+  const slotsNum = rosterPreview.participant_count;
   const instNum = Math.max(0, Number(installment) || 0);
   const monthlyPot = slotsNum * instNum;
   const lifetimeCollection = monthlyPot * slotsNum;
@@ -209,24 +232,22 @@ export function CreateChitGroupDialog({ onClose }: { onClose: () => void }) {
 
   const mutation = useMutation({
     mutationFn: () => {
-      if (!name.trim()) throw new Error("Group name is required.");
-      const slots = Math.round(Number(memberSlots));
-      if (!Number.isFinite(slots) || slots < 2 || slots > 120) {
-        throw new Error("Member slots must be between 2 and 120.");
+      if (!name.trim()) throw new Error("Scheme name is required.");
+      if (slotsNum < 2) {
+        throw new Error(
+          `At least 2 approved Chit Fund participants are required in the member registry (found ${slotsNum}).`,
+        );
       }
       const instPaise = rupeesToPaise(installment);
       if (instPaise <= 0n) throw new Error("Monthly installment must be positive.");
       if (firstDrawLocal && firstDrawLocal.slice(0, 10) < startDate) {
-        throw new Error("First scheduled draw time cannot precede group start date.");
+        throw new Error("First scheduled draw time cannot precede scheme start date.");
       }
       const scheduledIso = firstDrawLocal ? new Date(`${firstDrawLocal}:00+05:30`).toISOString() : null;
-      return financeRepo.chitCreateGroup({
+      return financeRepo.chitCreateSchemeFromRegistry({
         name: name.trim(),
         description: description.trim(),
-        totalCycles: slots,
-        memberSlots: slots,
         monthlyInstallmentPaise: instPaise.toString(),
-        commissionBp: 0,
         dueDay: Number(dueDay),
         graceDays: Number(graceDays),
         receiverMethod,
@@ -234,13 +255,17 @@ export function CreateChitGroupDialog({ onClose }: { onClose: () => void }) {
         maxRedraws: receiverMethod === "manual" ? 0 : Number(maxRedraws),
         startDate,
         firstDrawAt: scheduledIso,
-        excludePriorReceivers,
-        allContinuePaying,
+        activateNow,
       });
     },
-    onSuccess: () => {
-      toast.success("Zero-commission chit group created and cycles scheduled.");
+    onSuccess: (res) => {
+      toast.success(
+        res.activated
+          ? `Scheme created and activated for ${res.participant_count} participants (${res.cycle1_dues_generated ?? 0} Cycle 1 dues generated).`
+          : `Draft scheme created with ${res.participant_count} approved participants and ${res.total_cycles} cycles.`,
+      );
       void queryClient.invalidateQueries({ queryKey: ["money", "chit"] });
+      void queryClient.invalidateQueries({ queryKey: ["kpis"] });
       onClose();
     },
     onError: (err) => toast.error(toFinanceError(err).message),
@@ -250,9 +275,9 @@ export function CreateChitGroupDialog({ onClose }: { onClose: () => void }) {
     <SidePanel
       open
       onClose={onClose}
-      eyebrow="Chit Fund · Zero-Commission Scheme"
-      title="New Chit Group"
-      subtitle="Cycles match member slots automatically (1 slot = 1 cycle = 1 full payout). Commission and dividends are fixed at ₹0."
+      eyebrow="Chit Fund · Member-Registry Scheme"
+      title="New Chit Scheme"
+      subtitle="Participants, slots, duration, pot, and tickets are derived automatically from approved Chit Fund members (0% commission)."
       size="lg"
       dirty={Boolean(name.trim() || description.trim())}
       footer={
@@ -263,11 +288,11 @@ export function CreateChitGroupDialog({ onClose }: { onClose: () => void }) {
           <button
             type="submit"
             form="create-chit-group-form"
-            disabled={mutation.isPending}
+            disabled={mutation.isPending || slotsNum < 2}
             className="zk-btn zk-btn-primary"
           >
             {mutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
-            Create Chit Group
+            {activateNow ? `Create & Activate (${slotsNum})` : `Create Draft Scheme (${slotsNum})`}
           </button>
         </>
       }
@@ -287,7 +312,7 @@ export function CreateChitGroupDialog({ onClose }: { onClose: () => void }) {
         >
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--brand-700)" }}>
-              Duration / Cycles
+              Approved Participants
             </p>
             <p className="mt-0.5 text-[16px] font-bold" style={{ color: "var(--ink-900)" }}>
               {slotsNum} cycles
@@ -319,31 +344,92 @@ export function CreateChitGroupDialog({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
+        {/* Registry Roster Preview */}
+        <section className="space-y-3 rounded-xl border p-4" style={{ borderColor: "var(--border)" }}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-[13px] font-bold" style={{ color: "var(--ink-900)" }}>
+                0. Approved Chit Registry Roster Preview
+              </h3>
+              <p className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>
+                Only approved Chit Fund participants not committed to an active conflicting scheme are included. Pending requests and non-participants are excluded.
+              </p>
+            </div>
+            <div className="flex gap-1">
+              <button
+                type="button"
+                onClick={() => setRosterTab("included")}
+                className={rosterTab === "included" ? "zk-btn zk-btn-primary zk-btn-sm" : "zk-btn zk-btn-secondary zk-btn-sm"}
+              >
+                Included ({rosterPreview.included.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRosterTab("excluded")}
+                className={rosterTab === "excluded" ? "zk-btn zk-btn-primary zk-btn-sm" : "zk-btn zk-btn-secondary zk-btn-sm"}
+              >
+                Excluded ({rosterPreview.excluded.length})
+              </button>
+            </div>
+          </div>
+
+          {slotsNum < 2 ? (
+            <div
+              className="rounded-lg p-3 text-[12px]"
+              style={{ background: "var(--warning-bg)", color: "var(--warning)" }}
+            >
+              <strong>Activation blocked (N={slotsNum}):</strong> At least 2 approved Chit Fund participants are required. Approve chit participation requests in <strong>Members → Fund Access</strong> first.
+            </div>
+          ) : null}
+
+          {previewQuery.isLoading ? (
+            <p className="text-[12px]" style={{ color: "var(--ink-500)" }}>Loading approved Chit Fund participants...</p>
+          ) : rosterTab === "included" ? (
+            <div className="max-h-[150px] overflow-y-auto rounded-lg border p-2 text-[12px]" style={{ borderColor: "var(--border)" }}>
+              {rosterPreview.included.length === 0 ? (
+                <p className="py-2 text-center" style={{ color: "var(--ink-500)" }}>No approved eligible chit participants found.</p>
+              ) : (
+                <div className="grid gap-1 sm:grid-cols-2">
+                  {rosterPreview.included.map((m) => (
+                    <div key={m.member_id} className="flex items-center justify-between rounded px-2 py-1" style={{ background: "var(--surface-muted)" }}>
+                      <span className="truncate font-medium">{m.full_name}</span>
+                      <span className="font-mono text-[11px]" style={{ color: "var(--brand-700)" }}>#{m.ticket_no}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="max-h-[150px] overflow-y-auto rounded-lg border p-2 text-[12px]" style={{ borderColor: "var(--border)" }}>
+              {rosterPreview.excluded.length === 0 ? (
+                <p className="py-2 text-center" style={{ color: "var(--ink-500)" }}>No excluded members.</p>
+              ) : (
+                <div className="space-y-1">
+                  {rosterPreview.excluded.map((m) => (
+                    <div key={m.member_id} className="flex items-center justify-between gap-2 rounded px-2 py-1" style={{ background: "var(--surface-muted)" }}>
+                      <span className="font-medium">{m.full_name}</span>
+                      <span className="text-[11px]" style={{ color: "var(--ink-500)" }}>{m.reason}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
         {/* Section 1: Basic */}
         <section className="space-y-3 rounded-xl border p-4" style={{ borderColor: "var(--border)" }}>
           <h3 className="text-[13px] font-bold" style={{ color: "var(--ink-900)" }}>
             1. Basic Configuration
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="grid gap-1 text-[12.5px] font-medium sm:col-span-2" style={{ color: "var(--ink-700)" }}>
-              Group Name *
+            <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
+              Scheme Name *
               <input
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Zytuna 12-Month Chit 2026"
-                className="zk-input"
-              />
-            </label>
-            <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
-              Member Slots &amp; Cycles (2–120) *
-              <input
-                required
-                type="number"
-                min="2"
-                max="120"
-                value={memberSlots}
-                onChange={(e) => setMemberSlots(e.target.value)}
+                placeholder="Zytuna Class Chit 2027"
                 className="zk-input"
               />
             </label>
@@ -369,6 +455,17 @@ export function CreateChitGroupDialog({ onClose }: { onClose: () => void }) {
               />
             </label>
           </div>
+          <label className="flex items-start gap-2.5 pt-1 text-[12.5px]" style={{ color: "var(--ink-800)" }}>
+            <input
+              type="checkbox"
+              checked={activateNow}
+              onChange={(e) => setActivateNow(e.target.checked)}
+              className="mt-0.5 size-4 rounded accent-[var(--brand-700)]"
+            />
+            <span>
+              <strong>Activate immediately upon creation</strong> — freeze roster ({slotsNum} tickets) and generate Cycle 1 obligations atomically.
+            </span>
+          </label>
         </section>
 
         {/* Section 2: Schedule */}
@@ -528,9 +625,9 @@ export function ChitGroupDetailPanel({
   const [editMaxRedraws, setEditMaxRedraws] = useState("1");
   const [editRequirePaidUp, setEditRequirePaidUp] = useState(true);
 
-  // Confirm banners
-  const [confirmArchive, setConfirmArchive] = useState(false);
-  const [archiveReason, setArchiveReason] = useState("");
+  // Confirm banners (Safe Delete replaces Archive in PRD 3)
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteReason, setDeleteReason] = useState("");
   const [removeTarget, setRemoveTarget] = useState<{ id: string; name: string } | null>(null);
   const [removeReason, setRemoveReason] = useState("");
 
@@ -540,9 +637,10 @@ export function ChitGroupDetailPanel({
   const [bulkEnrollSelected, setBulkEnrollSelected] = useState<string[]>([]);
 
   // Collection state
-  const [payingInstId, setPayingInstId] = useState<string | null>(null);
-  const [payMethod, setPayMethod] = useState("upi");
-  const [payUtr, setPayUtr] = useState("");
+  const [collectionSearch, setCollectionSearch] = useState("");
+  const [collectionStatusFilter, setCollectionStatusFilter] = useState("all");
+  const [selectedInstallmentIds, setSelectedInstallmentIds] = useState<Set<string>>(new Set());
+  const [paymentModalInst, setPaymentModalInst] = useState<ChitInstallmentOption | null>(null);
 
   // Draw state
   const [wheelFullscreen, setWheelFullscreen] = useState(false);
@@ -684,12 +782,28 @@ export function ChitGroupDetailPanel({
     onError: (e) => toast.error(toFinanceError(e).message),
   });
 
-  const archiveMut = useMutation({
-    mutationFn: () => financeRepo.chitArchiveGroup(groupId, archiveReason),
+  const deletePreviewQuery = useQuery({
+    queryKey: ["money", "chit", "delete-preview", groupId],
+    enabled: confirmDelete && isSupabaseConfigured,
+    queryFn: () => financeRepo.chitDeleteGroupPreview([groupId]),
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: () => financeRepo.chitDeleteGroup(groupId, deleteReason),
     onSuccess: () => {
-      toast.success("Chit group archived.");
-      invalidate();
+      toast.success("Unused draft chit group deleted permanently (audit preserved).");
+      void queryClient.invalidateQueries({ queryKey: ["money", "chit"] });
+      void queryClient.invalidateQueries({ queryKey: ["kpis"] });
       onClose();
+    },
+    onError: (e) => toast.error(toFinanceError(e).message),
+  });
+
+  const syncRosterMut = useMutation({
+    mutationFn: () => financeRepo.chitSyncDraftRoster(groupId),
+    onSuccess: (res) => {
+      toast.success(`Draft roster synced: ${res.participant_count} approved participant(s), ${res.total_cycles} cycle(s).`);
+      invalidate();
     },
     onError: (e) => toast.error(toFinanceError(e).message),
   });
@@ -737,13 +851,27 @@ export function ChitGroupDetailPanel({
     onError: (e) => toast.error(toFinanceError(e).message),
   });
 
-  const payInstMut = useMutation({
-    mutationFn: () => financeRepo.chitRecordInstallment(payingInstId!, payMethod, payUtr || undefined),
-    onSuccess: () => {
-      toast.success("Installment recorded (awaiting approval if external intake).");
-      setPayingInstId(null);
-      setPayUtr("");
-      invalidate();
+  const sendRemindersMut = useMutation({
+    mutationFn: async () => {
+      const memberIds = Array.from(
+        new Set(
+          cycleInstallments
+            .filter((i) => selectedInstallmentIds.has(i.id))
+            .map((i) => i.member_id),
+        ),
+      );
+      if (memberIds.length === 0) throw new Error("Select at least one member installment");
+      return financeRepo.notificationBroadcast({
+        audience: "selected",
+        memberIds,
+        title: `${String(group["name"] ?? "Chit Scheme")} — Cycle ${activeCycle?.cycle_no ?? 1} Due Reminder`,
+        body: `Please complete your Cycle ${activeCycle?.cycle_no ?? 1} chit installment due on ${formatDateIN(activeCycle?.due_date)}.`,
+        kind: "warning",
+      });
+    },
+    onSuccess: (cnt) => {
+      toast.success(`Sent ${cnt} due reminder notification(s).`);
+      setSelectedInstallmentIds(new Set());
     },
     onError: (e) => toast.error(toFinanceError(e).message),
   });
@@ -951,6 +1079,7 @@ export function ChitGroupDetailPanel({
     activeCycle?.status !== "closed";
 
   return (
+    <>
     <SidePanel
       open
       onClose={onClose}
@@ -964,28 +1093,38 @@ export function ChitGroupDetailPanel({
       size="lg"
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {(groupStatus === "draft" || groupStatus === "enrolling") && (
-              <button
-                type="button"
-                disabled={activateMut.isPending || enrolledMembers.length < memberSlots}
-                onClick={() => activateMut.mutate()}
-                className="zk-btn zk-btn-primary text-[12px]"
-              >
-                {activateMut.isPending ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
-                Activate Group ({enrolledMembers.length}/{memberSlots})
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={syncRosterMut.isPending}
+                  onClick={() => syncRosterMut.mutate()}
+                  className="zk-btn zk-btn-secondary text-[12px]"
+                >
+                  <RotateCcw size={13} />
+                  {syncRosterMut.isPending ? "Syncing..." : "Sync Roster from Registry"}
+                </button>
+                <button
+                  type="button"
+                  disabled={activateMut.isPending || enrolledMembers.length < 2 || enrolledMembers.length !== memberSlots}
+                  onClick={() => activateMut.mutate()}
+                  className="zk-btn zk-btn-primary text-[12px]"
+                >
+                  {activateMut.isPending ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                  Activate Scheme ({enrolledMembers.length}/{memberSlots})
+                </button>
+              </>
             )}
-            {groupStatus !== "archived" && (
-              <button
-                type="button"
-                onClick={() => setConfirmArchive((v) => !v)}
-                className="zk-btn zk-btn-secondary text-[12px]"
-              >
-                <Trash2 size={13} />
-                Archive Group
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setConfirmDelete((v) => !v)}
+              className="zk-btn zk-btn-secondary text-[12px]"
+              style={{ color: "var(--danger)" }}
+            >
+              <Trash2 size={13} />
+              Delete Group
+            </button>
           </div>
           <button type="button" onClick={onClose} className="zk-btn zk-btn-secondary">
             Close
@@ -1004,28 +1143,56 @@ export function ChitGroupDetailPanel({
         />
       ) : (
         <div className="space-y-4">
-          {confirmArchive && (
-            <div className="space-y-3">
-              <ConfirmActionBanner
-                title="Archive this chit group?"
-                description="Active/closed groups with unpaid dues or unposted payouts cannot be archived. Historical cycles and ledger entries remain preserved."
-                tone="danger"
-                reason={archiveReason}
-                onReasonChange={setArchiveReason}
-              />
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setConfirmArchive(false)} className="zk-btn zk-btn-secondary zk-btn-sm">Cancel</button>
-                <button
-                  type="button"
-                  disabled={archiveMut.isPending || archiveReason.trim().length < 3}
-                  onClick={() => archiveMut.mutate()}
-                  className="zk-btn zk-btn-destructive zk-btn-sm"
-                >
-                  {archiveMut.isPending ? "Archiving..." : "Confirm Archive"}
-                </button>
+          {confirmDelete && (() => {
+            const prev = deletePreviewQuery.data?.[0];
+            return (
+              <div className="space-y-3 rounded-xl border p-3.5" style={{ borderColor: "var(--danger)", background: "var(--danger-bg)" }}>
+                <div>
+                  <p className="text-[13px] font-bold" style={{ color: "var(--danger)" }}>
+                    Permanently Delete &ldquo;{String(group["name"] ?? "")}&rdquo;?
+                  </p>
+                  {deletePreviewQuery.isLoading ? (
+                    <p className="text-[12px]" style={{ color: "var(--ink-600)" }}>Checking financial and draw dependencies...</p>
+                  ) : prev ? (
+                    <div className="mt-1 space-y-1 text-[12px]" style={{ color: "var(--ink-800)" }}>
+                      <p>
+                        <strong>Status check:</strong> {prev.reason}
+                      </p>
+                      <p className="font-mono text-[11px]" style={{ color: "var(--ink-600)" }}>
+                        Roster slots: {prev.active_roster_count} · Paid/partial dues: {prev.paid_installments_count} · Pending tx: {prev.pending_tx_count} · Draws: {prev.draw_count} · Payouts: {prev.payout_count} · Ledger txns: {prev.ledger_tx_count}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+                {prev?.eligible ? (
+                  <>
+                    <ConfirmActionBanner
+                      title="Confirm irreversible deletion"
+                      description="Only uncommitted draft schemes without financial postings, draws, or payouts can be deleted. Audit log entry is retained."
+                      tone="danger"
+                      reason={deleteReason}
+                      onReasonChange={setDeleteReason}
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={() => setConfirmDelete(false)} className="zk-btn zk-btn-secondary zk-btn-sm">Cancel</button>
+                      <button
+                        type="button"
+                        disabled={deleteMut.isPending || deleteReason.trim().length < 5}
+                        onClick={() => deleteMut.mutate()}
+                        className="zk-btn zk-btn-destructive zk-btn-sm"
+                      >
+                        {deleteMut.isPending ? "Deleting..." : "Confirm Permanent Delete"}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex justify-end">
+                    <button type="button" onClick={() => setConfirmDelete(false)} className="zk-btn zk-btn-secondary zk-btn-sm">Dismiss</button>
+                  </div>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Lifecycle Steps & Recommended Action */}
           <div
@@ -1033,8 +1200,25 @@ export function ChitGroupDetailPanel({
             style={{ borderColor: "var(--border)", background: "var(--surface-muted)" }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
+              {groupStatus === "draft" || groupStatus === "enrolling" ? (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold">
+                  {["1 Sync Registry Roster", "2 Confirm Terms (0% Commission)", "3 Activate & Generate Cycle 1"].map((label, idx) => (
+                    <span
+                      key={label}
+                      className="rounded-full px-2.5 py-0.5"
+                      style={{
+                        background: idx === 0 && enrolledMembers.length === memberSlots ? "var(--brand-700)" : idx <= 1 ? "var(--brand-100)" : "var(--surface)",
+                        color: idx === 0 && enrolledMembers.length === memberSlots ? "white" : "var(--brand-900)",
+                        border: "1px solid var(--border)",
+                      }}
+                    >
+                      {label}
+                    </span>
+                  ))}
+                </div>
+              ) : (
               <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold">
-                {["1 Collect", "2 Select", "3 Confirm", "4 Payout", "5 Reconcile"].map((label, idx) => {
+                {["1 Collect", "2 Select", "3 Confirm", "4 Pay", "5 Reconcile"].map((label, idx) => {
                   const num = idx + 1;
                   const done = cycleReadiness.step > num || (cycleReadiness.step === 5 && num === 5);
                   const current = cycleReadiness.step === num;
@@ -1061,6 +1245,7 @@ export function ChitGroupDetailPanel({
                   );
                 })}
               </div>
+              )}
               {cycles.length > 0 && (
                 <select
                   aria-label="Select cycle"
@@ -1109,8 +1294,8 @@ export function ChitGroupDetailPanel({
             {(
               [
                 ["overview", "Overview"],
-                ["members", `Members (${enrolledMembers.length})`],
-                ["cycles", "Cycles & Collections"],
+                ["members", `Participants (${enrolledMembers.length})`],
+                ["cycles", "Collections"],
                 ["draw", "Draw"],
                 ["payouts", "Payouts"],
                 ["history", "History"],
@@ -1273,79 +1458,84 @@ export function ChitGroupDetailPanel({
                 </div>
               )}
 
-              {/* Enroll single or batch */}
-              {enrolledMembers.length < memberSlots && (
-                <div className="zk-card space-y-3 p-3.5">
-                  <div className="flex flex-wrap items-end gap-2">
-                    <label className="grid flex-1 gap-1 text-[12px] font-medium" style={{ color: "var(--ink-700)" }}>
-                      Quick Enroll Member ({enrolledMembers.length}/{memberSlots})
-                      <select
-                        value={enrollMemberId}
-                        onChange={(e) => setEnrollMemberId(e.target.value)}
-                        className="zk-select"
-                      >
-                        <option value="">Select active club member...</option>
-                        {availableToEnroll.map((m) => (
-                          <option key={m.id} value={m.id}>{m.full_name}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <button
-                      type="button"
-                      disabled={!enrollMemberId || enrollMut.isPending}
-                      onClick={() => enrollMut.mutate()}
-                      className="zk-btn zk-btn-primary"
-                    >
-                      <UserPlus size={14} /> Enroll
-                    </button>
-                  </div>
-
-                  {availableToEnroll.length > 0 && (
-                    <details className="rounded-lg border p-2.5" style={{ borderColor: "var(--border)" }}>
-                      <summary className="cursor-pointer text-[12px] font-semibold" style={{ color: "var(--brand-700)" }}>
-                        <Users size={13} className="mr-1 inline" /> Bulk Enroll Multiple Members ({bulkEnrollSelected.length} selected)
-                      </summary>
-                      <div className="mt-2.5 space-y-2">
-                        <input
-                          value={bulkEnrollSearch}
-                          onChange={(e) => setBulkEnrollSearch(e.target.value)}
-                          placeholder="Filter available members..."
-                          className="zk-input text-[12px]"
-                        />
-                        <div className="grid max-h-[160px] gap-1 overflow-y-auto sm:grid-cols-2">
-                          {availableToEnroll
-                            .filter((m) => !bulkEnrollSearch || m.full_name.toLowerCase().includes(bulkEnrollSearch.toLowerCase()))
-                            .map((m) => {
-                              const checked = bulkEnrollSelected.includes(m.id);
-                              return (
-                                <label key={m.id} className="flex items-center gap-2 rounded px-2 py-1 text-[12px] hover:bg-[var(--surface-muted)]">
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() =>
-                                      setBulkEnrollSelected((prev) =>
-                                        checked ? prev.filter((x) => x !== m.id) : [...prev, m.id],
-                                      )
-                                    }
-                                    className="size-3.5 accent-[var(--brand-700)]"
-                                  />
-                                  <span className="truncate">{m.full_name}</span>
-                                </label>
-                              );
-                            })}
-                        </div>
-                        <button
-                          type="button"
-                          disabled={bulkEnrollSelected.length === 0 || bulkEnrollMut.isPending}
-                          onClick={() => bulkEnrollMut.mutate()}
-                          className="zk-btn zk-btn-primary text-[12px]"
+              {/* Draft / Legacy Exception Manual Enrollment (not default workflow) */}
+              {(groupStatus === "draft" || groupStatus === "enrolling") && enrolledMembers.length < memberSlots && (
+                <details className="zk-card p-3.5">
+                  <summary className="cursor-pointer text-[12.5px] font-semibold" style={{ color: "var(--ink-700)" }}>
+                    Draft Exception / Legacy Manual Enrollment ({enrolledMembers.length}/{memberSlots} slots)
+                  </summary>
+                  <div className="mt-3 space-y-3">
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="grid flex-1 gap-1 text-[12px] font-medium" style={{ color: "var(--ink-700)" }}>
+                        Quick Enroll Member
+                        <select
+                          value={enrollMemberId}
+                          onChange={(e) => setEnrollMemberId(e.target.value)}
+                          className="zk-select"
                         >
-                          {bulkEnrollMut.isPending ? "Enrolling..." : `Enroll ${bulkEnrollSelected.length} Selected`}
-                        </button>
-                      </div>
-                    </details>
-                  )}
-                </div>
+                          <option value="">Select active club member...</option>
+                          {availableToEnroll.map((m) => (
+                            <option key={m.id} value={m.id}>{m.full_name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={!enrollMemberId || enrollMut.isPending}
+                        onClick={() => enrollMut.mutate()}
+                        className="zk-btn zk-btn-primary"
+                      >
+                        <UserPlus size={14} /> Enroll
+                      </button>
+                    </div>
+
+                    {availableToEnroll.length > 0 && (
+                      <details className="rounded-lg border p-2.5" style={{ borderColor: "var(--border)" }}>
+                        <summary className="cursor-pointer text-[12px] font-semibold" style={{ color: "var(--brand-700)" }}>
+                          <Users size={13} className="mr-1 inline" /> Batch Add Multiple ({bulkEnrollSelected.length} selected)
+                        </summary>
+                        <div className="mt-2.5 space-y-2">
+                          <input
+                            value={bulkEnrollSearch}
+                            onChange={(e) => setBulkEnrollSearch(e.target.value)}
+                            placeholder="Filter available members..."
+                            className="zk-input text-[12px]"
+                          />
+                          <div className="grid max-h-[160px] gap-1 overflow-y-auto sm:grid-cols-2">
+                            {availableToEnroll
+                              .filter((m) => !bulkEnrollSearch || m.full_name.toLowerCase().includes(bulkEnrollSearch.toLowerCase()))
+                              .map((m) => {
+                                const checked = bulkEnrollSelected.includes(m.id);
+                                return (
+                                  <label key={m.id} className="flex items-center gap-2 rounded px-2 py-1 text-[12px] hover:bg-[var(--surface-muted)]">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() =>
+                                        setBulkEnrollSelected((prev) =>
+                                          checked ? prev.filter((x) => x !== m.id) : [...prev, m.id],
+                                        )
+                                      }
+                                      className="size-3.5 accent-[var(--brand-700)]"
+                                    />
+                                    <span className="truncate">{m.full_name}</span>
+                                  </label>
+                                );
+                              })}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={bulkEnrollSelected.length === 0 || bulkEnrollMut.isPending}
+                            onClick={() => bulkEnrollMut.mutate()}
+                            className="zk-btn zk-btn-primary text-[12px]"
+                          >
+                            {bulkEnrollMut.isPending ? "Enrolling..." : `Enroll ${bulkEnrollSelected.length} Selected`}
+                          </button>
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                </details>
               )}
 
               <div className="overflow-x-auto rounded-xl border" style={{ borderColor: "var(--border)" }}>
@@ -1353,8 +1543,8 @@ export function ChitGroupDetailPanel({
                   <thead style={{ background: "var(--surface-muted)", color: "var(--ink-500)" }}>
                     <tr>
                       <th className="px-3 py-2">Ticket</th>
-                      <th className="px-3 py-2">Member</th>
-                      <th className="px-3 py-2">Prize Status</th>
+                      <th className="px-3 py-2">Participant</th>
+                      <th className="px-3 py-2">Receiver Status</th>
                       <th className="px-3 py-2 text-right">Actions</th>
                     </tr>
                   </thead>
@@ -1394,102 +1584,212 @@ export function ChitGroupDetailPanel({
             </div>
           )}
 
-          {/* TAB: CYCLES & COLLECTIONS */}
-          {tab === "cycles" && (
+          {/* TAB: COLLECTIONS */}
+          {tab === "cycles" && (() => {
+            const q = collectionSearch.trim().toLowerCase();
+            const filteredInst = cycleInstallments.filter((inst) => {
+              const matchSearch =
+                !q ||
+                inst.member_name.toLowerCase().includes(q) ||
+                String(inst.ticket_no ?? "").includes(q) ||
+                (inst.member_number ?? "").toLowerCase().includes(q);
+              const effStatus = inst.pending_verification && inst.status !== "paid" ? "pending_verification" : inst.status;
+              const matchStatus = collectionStatusFilter === "all" || effStatus === collectionStatusFilter;
+              return matchSearch && matchStatus;
+            });
+
+            const exportCollectionsCsv = () => {
+              const header = ["Ticket", "Member No", "Member", "Due Date", "Required INR", "Verified Paid INR", "Pending INR", "Outstanding INR", "Status", "Receiver Status"];
+              const esc = (v: unknown) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+              const lines = [
+                header.join(","),
+                ...filteredInst.map((i) => {
+                  const req = i.amount_paise + i.late_fee_paise;
+                  const paid = i.paid_paise ?? (i.status === "paid" ? req : 0);
+                  const pend = i.pending_paise ?? 0;
+                  const rem = i.remaining_paise ?? Math.max(req - paid, 0);
+                  return [
+                    i.ticket_no ?? "",
+                    i.member_number ?? "",
+                    i.member_name,
+                    i.due_date,
+                    (req / 100).toFixed(2),
+                    (paid / 100).toFixed(2),
+                    (pend / 100).toFixed(2),
+                    (rem / 100).toFixed(2),
+                    i.pending_verification ? "pending_verification" : i.status,
+                    i.is_prized ? `Received C${i.prize_cycle_no ?? "?"}` : "Eligible",
+                  ]
+                    .map(esc)
+                    .join(",");
+                }),
+              ];
+              const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `chit-collections-cycle-${activeCycle?.cycle_no ?? 1}.csv`;
+              a.click();
+              URL.revokeObjectURL(url);
+            };
+
+            return (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h4 className="text-[13px] font-bold" style={{ color: "var(--ink-900)" }}>
-                    Cycle {activeCycle?.cycle_no ?? 1} Installments (Due {formatDateIN(activeCycle?.due_date)})
+                    Cycle {activeCycle?.cycle_no ?? 1} Collections (Due {formatDateIN(activeCycle?.due_date)})
                   </h4>
                   <p className="text-[12px]" style={{ color: "var(--ink-500)" }}>
-                    {activeCycle?.paid_count ?? 0} of {activeCycle?.total_dues ?? 0} paid · Pending verifications do not count toward draw eligibility.
+                    {activeCycle?.paid_count ?? 0} of {activeCycle?.total_dues ?? 0} paid · Verified {formatPaise(activeCycle?.collected_paise ?? 0)}
+                    {(activeCycle?.pending_paise ?? 0) > 0 ? ` · Pending approval ${formatPaise(activeCycle?.pending_paise ?? 0)}` : ""}
                   </p>
                 </div>
-                {activeCycle && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeCycle && (
+                    <button
+                      type="button"
+                      disabled={genDuesMut.isPending}
+                      onClick={() => genDuesMut.mutate()}
+                      className="zk-btn zk-btn-secondary text-[12px]"
+                    >
+                      <CalendarDays size={13} /> {genDuesMut.isPending ? "Generating..." : "Generate Dues"}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    disabled={genDuesMut.isPending}
-                    onClick={() => genDuesMut.mutate()}
+                    disabled={selectedInstallmentIds.size === 0 || sendRemindersMut.isPending}
+                    onClick={() => sendRemindersMut.mutate()}
                     className="zk-btn zk-btn-secondary text-[12px]"
                   >
-                    <CalendarDays size={13} /> {genDuesMut.isPending ? "Generating..." : "Generate Cycle Dues"}
+                    Send Reminders ({selectedInstallmentIds.size})
                   </button>
-                )}
+                  <button type="button" onClick={exportCollectionsCsv} disabled={filteredInst.length === 0} className="zk-btn zk-btn-secondary text-[12px]">
+                    Export CSV
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={collectionSearch}
+                  onChange={(e) => setCollectionSearch(e.target.value)}
+                  placeholder="Search member, ID or ticket #..."
+                  className="zk-input h-8 flex-1 text-[12px]"
+                />
+                <select
+                  value={collectionStatusFilter}
+                  onChange={(e) => setCollectionStatusFilter(e.target.value)}
+                  className="zk-select h-8 text-[12px]"
+                >
+                  <option value="all">All statuses</option>
+                  <option value="paid">Paid</option>
+                  <option value="partial">Partial</option>
+                  <option value="pending_verification">Pending approval</option>
+                  <option value="overdue">Overdue</option>
+                  <option value="pending">Open / Pending</option>
+                </select>
               </div>
 
               <div className="overflow-x-auto rounded-xl border" style={{ borderColor: "var(--border)" }}>
-                <table className="w-full text-left text-[12.5px]">
+                <table className="w-full text-left text-[12px]">
                   <thead style={{ background: "var(--surface-muted)", color: "var(--ink-500)" }}>
                     <tr>
-                      <th className="px-3 py-2">Member</th>
-                      <th className="px-3 py-2">Amount</th>
-                      <th className="px-3 py-2">Status</th>
-                      <th className="px-3 py-2 text-right">Collect</th>
+                      <th className="w-8 px-2 py-2">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all filtered installments"
+                          checked={filteredInst.length > 0 && filteredInst.every((i) => selectedInstallmentIds.has(i.id))}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedInstallmentIds(new Set(filteredInst.map((i) => i.id)));
+                            } else {
+                              setSelectedInstallmentIds(new Set());
+                            }
+                          }}
+                          className="size-3.5 accent-[var(--brand-700)]"
+                        />
+                      </th>
+                      <th className="px-2.5 py-2">Ticket / Member</th>
+                      <th className="px-2.5 py-2">Required</th>
+                      <th className="px-2.5 py-2">Verified Paid</th>
+                      <th className="px-2.5 py-2">Pending</th>
+                      <th className="px-2.5 py-2">Outstanding</th>
+                      <th className="px-2.5 py-2">Status</th>
+                      <th className="px-2.5 py-2">Receiver</th>
+                      <th className="px-2.5 py-2 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {cycleInstallments.length === 0 ? (
-                      <tr><td colSpan={4} className="px-3 py-6 text-center" style={{ color: "var(--ink-500)" }}>No dues generated for this cycle yet.</td></tr>
+                    {filteredInst.length === 0 ? (
+                      <tr><td colSpan={9} className="px-3 py-6 text-center" style={{ color: "var(--ink-500)" }}>No matching installments in this cycle.</td></tr>
                     ) : (
-                      cycleInstallments.map((inst) => (
+                      filteredInst.map((inst) => {
+                        const req = inst.amount_paise + inst.late_fee_paise;
+                        const verifiedPaid = inst.paid_paise ?? (inst.status === "paid" ? req : 0);
+                        const pendAmt = inst.pending_paise ?? 0;
+                        const remaining = inst.remaining_paise ?? Math.max(req - verifiedPaid, 0);
+                        const unsubmitted = Math.max(remaining - pendAmt, 0);
+                        return (
                         <tr key={inst.id} className="border-t" style={{ borderColor: "var(--border)" }}>
-                          <td className="px-3 py-2 font-medium">{inst.member_name}</td>
-                          <td className="px-3 py-2 font-mono">{formatPaise(inst.amount_paise)}</td>
-                          <td className="px-3 py-2">
+                          <td className="px-2 py-2">
+                            <input
+                              type="checkbox"
+                              checked={selectedInstallmentIds.has(inst.id)}
+                              onChange={(e) => {
+                                const next = new Set(selectedInstallmentIds);
+                                if (e.target.checked) next.add(inst.id);
+                                else next.delete(inst.id);
+                                setSelectedInstallmentIds(next);
+                              }}
+                              aria-label={`Select ${inst.member_name}`}
+                              className="size-3.5 accent-[var(--brand-700)]"
+                            />
+                          </td>
+                          <td className="px-2.5 py-2">
+                            <p className="font-semibold" style={{ color: "var(--ink-900)" }}>
+                              {inst.ticket_no ? `#${inst.ticket_no} ` : ""}{inst.member_name}
+                            </p>
+                            <p className="text-[11px]" style={{ color: "var(--ink-500)" }}>
+                              {inst.member_number ?? ""} {inst.paid_at ? `· Paid ${formatDateIN(inst.paid_at)}` : `· Due ${formatDateIN(inst.due_date)}`}
+                            </p>
+                          </td>
+                          <td className="px-2.5 py-2 font-mono">{formatPaise(req)}</td>
+                          <td className="px-2.5 py-2 font-mono" style={{ color: "var(--success)" }}>{formatPaise(verifiedPaid)}</td>
+                          <td className="px-2.5 py-2 font-mono">{pendAmt > 0 ? formatPaise(pendAmt) : "—"}</td>
+                          <td className="px-2.5 py-2 font-mono font-semibold" style={{ color: remaining > 0 ? "var(--danger)" : "var(--ink-700)" }}>{formatPaise(remaining)}</td>
+                          <td className="px-2.5 py-2">
                             {inst.status === "paid" ? (
                               <StatusPill status="paid" />
                             ) : inst.pending_verification ? (
-                              <StatusPill status="pending" label="Pending Approval" />
+                              <StatusPill status="pending_verification" label="Pending Approval" />
                             ) : (
                               <StatusPill status={inst.status} />
                             )}
                           </td>
-                          <td className="px-3 py-2 text-right">
-                            {inst.status !== "paid" && !inst.pending_verification && (
-                              payingInstId === inst.id ? (
-                                <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                                  <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="zk-select text-[11px]">
-                                    <option value="upi">UPI</option>
-                                    <option value="bank_transfer">Bank</option>
-                                    <option value="cash">Cash</option>
-                                    <option value="wallet">Wallet</option>
-                                  </select>
-                                  {payMethod !== "wallet" && (
-                                    <input
-                                      value={payUtr}
-                                      onChange={(e) => setPayUtr(e.target.value)}
-                                      placeholder="UTR / Ref"
-                                      className="zk-input w-[110px] text-[11px]"
-                                    />
-                                  )}
-                                  <button type="button" disabled={payInstMut.isPending} onClick={() => payInstMut.mutate()} className="zk-btn zk-btn-primary px-2 py-1 text-[11px]">
-                                    Save
-                                  </button>
-                                  <button type="button" onClick={() => setPayingInstId(null)} className="zk-btn zk-btn-secondary px-2 py-1 text-[11px]">
-                                    Cancel
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setPayingInstId(inst.id)}
-                                  className="text-[12px] font-semibold"
-                                  style={{ color: "var(--brand-700)" }}
-                                >
-                                  Record Payment
-                                </button>
-                              )
+                          <td className="px-2.5 py-2 text-[11px]">
+                            {inst.is_prized ? `Received (C${inst.prize_cycle_no ?? "?"})` : "Eligible"}
+                          </td>
+                          <td className="px-2.5 py-2 text-right">
+                            {inst.status !== "paid" && inst.status !== "waived" && unsubmitted > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setPaymentModalInst({ ...inst, group_id: groupId, group_name: String(group["name"] ?? "") })}
+                                className="zk-btn zk-btn-primary zk-btn-sm text-[11px]"
+                              >
+                                Record Payment
+                              </button>
                             )}
                           </td>
                         </tr>
-                      ))
+                      )})
                     )}
                   </tbody>
                 </table>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* TAB: DRAW */}
           {tab === "draw" && activeCycle && (
@@ -1806,6 +2106,27 @@ export function ChitGroupDetailPanel({
           {/* TAB: PAYOUTS */}
           {tab === "payouts" && activeCycle && (
             <div className="space-y-4">
+              {detail.data?.fund_summary ? (
+                <div className="grid gap-3 rounded-xl border p-3.5 text-[12px] sm:grid-cols-4" style={{ borderColor: "var(--border)", background: "var(--surface-muted)" }}>
+                  <div>
+                    <span style={{ color: "var(--ink-500)" }}>Group Verified Inflow</span>
+                    <p className="font-bold" style={{ color: "var(--ink-900)" }}>{formatPaise(detail.data.fund_summary.group_verified_collected_paise)}</p>
+                  </div>
+                  <div>
+                    <span style={{ color: "var(--ink-500)" }}>Group Disbursed</span>
+                    <p className="font-bold" style={{ color: "var(--ink-900)" }}>{formatPaise(detail.data.fund_summary.group_disbursed_paise)}</p>
+                  </div>
+                  <div>
+                    <span style={{ color: "var(--ink-500)" }}>Group Available Pot</span>
+                    <p className="font-bold" style={{ color: "var(--brand-700)" }}>{formatPaise(detail.data.fund_summary.group_available_paise)}</p>
+                  </div>
+                  <div>
+                    <span style={{ color: "var(--ink-500)" }}>Ledger FUND-CHIT</span>
+                    <p className="font-bold" style={{ color: "var(--ink-900)" }}>{formatPaise(detail.data.fund_summary.fund_chit_balance_paise)}</p>
+                  </div>
+                </div>
+              ) : null}
+
               <div className="zk-card space-y-3 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1822,7 +2143,7 @@ export function ChitGroupDetailPanel({
                       <div className="flex items-center gap-2">
                         <select value={payoutMethod} onChange={(e) => setPayoutMethod(e.target.value)} className="zk-select text-[12px]">
                           <option value="wallet">Member Wallet Credit</option>
-                          <option value="bank_transfer">Bank Transfer</option>
+                          <option value="bank">Bank Transfer</option>
                           <option value="upi">UPI</option>
                         </select>
                         <button
@@ -1921,5 +2242,13 @@ export function ChitGroupDetailPanel({
         </div>
       )}
     </SidePanel>
+    <RecordChitPaymentPanel
+      open={Boolean(paymentModalInst)}
+      onClose={() => setPaymentModalInst(null)}
+      installment={paymentModalInst}
+      defaultGroupName={String(group["name"] ?? "")}
+      onSuccess={invalidate}
+    />
+    </>
   );
 }

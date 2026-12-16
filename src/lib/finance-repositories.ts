@@ -315,8 +315,93 @@ export type ChitPublicDrawView = {
   }[];
 };
 
+export type FundCode = "chit" | "wallet" | "emergency" | "zythuna";
+
+export type FundMembershipStatus =
+  | "not_enrolled"
+  | "requested"
+  | "approved"
+  | "rejected"
+  | "suspended"
+  | "exit_pending"
+  | "ended";
+
+export type FundMembershipRecord = {
+  fund_code: FundCode;
+  status: FundMembershipStatus;
+  requested_at?: string | null;
+  approved_at?: string | null;
+  effective_date?: string | null;
+  ended_at?: string | null;
+  reason?: string | null;
+  terms_accepted?: boolean;
+  updated_at?: string | null;
+};
+
+export type ChitDraftRosterPreview = {
+  included: {
+    member_id: string;
+    member_number: string | null;
+    full_name: string;
+    ticket_no: number;
+  }[];
+  excluded: {
+    member_id: string;
+    member_number: string | null;
+    full_name: string;
+    chit_status: string;
+    reason: string;
+  }[];
+  participant_count: number;
+  total_cycles: number;
+};
+
+export type ChitDeleteGroupPreviewRow = {
+  id: string;
+  name: string;
+  status: string;
+  eligible: boolean;
+  reason: string;
+  active_roster_count: number;
+  paid_installments_count: number;
+  pending_tx_count: number;
+  draw_count: number;
+  payout_count: number;
+  ledger_tx_count: number;
+};
+
+export type ChitFlowSummary = {
+  opening_balance_paise: number;
+  inflow_external_paise: number;
+  inflow_wallet_transfer_paise: number;
+  inflow_total_paise: number;
+  outflow_paise: number;
+  reversals_net_paise: number;
+  closing_balance_paise: number;
+  pending_approval_paise: number;
+  expected_paise: number;
+  outstanding_paise: number;
+  unattributed_legacy_paise: number;
+  series: {
+    bucket: string;
+    label: string;
+    inflow_paise: number;
+    external_inflow_paise: number;
+    wallet_transfer_paise: number;
+    outflow_paise: number;
+    reversal_net_paise: number;
+    net_paise: number;
+  }[];
+};
+
 export type ChitGroupDetail = {
   group: JsonRecord;
+  fund_summary?: {
+    group_verified_collected_paise: number;
+    group_disbursed_paise: number;
+    group_available_paise: number;
+    fund_chit_balance_paise: number;
+  };
   members: {
     id: string;
     member_id: string;
@@ -342,6 +427,8 @@ export type ChitGroupDetail = {
     paid_count?: number;
     total_dues?: number;
     collected_paise?: number;
+    expected_paise?: number;
+    pending_paise?: number;
     payout_status?: string | null;
     active_draw: {
       id: string;
@@ -384,8 +471,15 @@ export type ChitGroupDetail = {
     cycle_no: number;
     member_id: string;
     member_name: string;
+    member_number?: string | null;
+    ticket_no?: number | null;
+    is_prized?: boolean;
+    prize_cycle_no?: number | null;
     amount_paise: number;
     late_fee_paise: number;
+    paid_paise?: number;
+    remaining_paise?: number;
+    pending_paise?: number;
     due_date: string;
     status: string;
     paid_at: string | null;
@@ -649,6 +743,61 @@ export const financeRepo = {
   memberDetailBundle: (memberId: string) =>
     rpc<JsonRecord>("member_detail_bundle", { p_member_id: memberId }),
 
+  memberSetFundMembership: (input: {
+    memberId: string;
+    fundCode: FundCode;
+    status: "approved" | "rejected" | "suspended" | "ended" | "not_enrolled";
+    effectiveDate?: string | null;
+    reason?: string | null;
+  }) =>
+    rpc<string>("member_set_fund_membership", {
+      p_member_id: input.memberId,
+      p_fund_code: input.fundCode,
+      p_status: input.status,
+      p_effective_date: input.effectiveDate || null,
+      p_reason: input.reason || null,
+    }),
+
+  bulkFundMembershipPreflight: (
+    memberIds: string[],
+    fundCode: FundCode,
+    targetStatus: "approved" | "rejected" | "suspended" | "ended",
+    effectiveDate?: string | null,
+  ) =>
+    rpc<
+      {
+        id: string;
+        label: string;
+        current_status: string;
+        new_status: string;
+        effective_date: string;
+        eligible: boolean;
+        reason: string;
+      }[]
+    >("bulk_fund_membership_preflight", {
+      p_member_ids: memberIds,
+      p_fund_code: fundCode,
+      p_target_status: targetStatus,
+      p_effective_date: effectiveDate || null,
+    }),
+
+  bulkFundMembershipExecute: (input: {
+    memberIds: string[];
+    fundCode: FundCode;
+    targetStatus: "approved" | "rejected" | "suspended" | "ended";
+    effectiveDate?: string | null;
+    reason: string;
+    requestId: string;
+  }) =>
+    rpc<BulkBatchOutcome>("bulk_fund_membership_execute", {
+      p_member_ids: input.memberIds,
+      p_fund_code: input.fundCode,
+      p_target_status: input.targetStatus,
+      p_effective_date: input.effectiveDate || null,
+      p_reason: input.reason,
+      p_request_id: input.requestId,
+    }),
+
   memberCreate: (input: {
     fullName: string;
     email?: string;
@@ -800,8 +949,84 @@ export const financeRepo = {
     }),
 
   chitActivateGroup: (groupId: string) =>
-    rpc<{ status: string; cycle1_dues_generated: number }>("chit_activate_group", {
+    rpc<{ status: string; roster_count?: number; cycle1_dues_generated: number }>("chit_activate_group", {
       p_group_id: groupId,
+    }),
+
+  chitDraftRosterPreview: (excludeGroupId?: string | null) =>
+    rpc<ChitDraftRosterPreview>("chit_draft_roster_preview", {
+      p_exclude_group_id: excludeGroupId ?? null,
+    }),
+
+  chitCreateSchemeFromRegistry: (input: {
+    name: string;
+    monthlyInstallmentPaise: string;
+    dueDay: number;
+    graceDays: number;
+    receiverMethod: "spin" | "manual" | "hybrid";
+    requirePaidUp: boolean;
+    maxRedraws: number;
+    startDate: string;
+    description?: string;
+    firstDrawAt?: string | null;
+    activateNow?: boolean;
+  }) =>
+    rpc<{
+      group_id: string;
+      participant_count: number;
+      total_cycles: number;
+      pot_paise: number;
+      activated: boolean;
+      cycle1_dues_generated?: number;
+    }>("chit_create_scheme_from_registry", {
+      p_name: input.name,
+      p_monthly_installment_paise: input.monthlyInstallmentPaise,
+      p_due_day: input.dueDay,
+      p_grace_days: input.graceDays,
+      p_receiver_method: input.receiverMethod,
+      p_require_paid_up: input.requirePaidUp,
+      p_max_redraws: input.maxRedraws,
+      p_start_date: input.startDate,
+      p_description: input.description || null,
+      p_first_draw_at: input.firstDrawAt || null,
+      p_activate_now: input.activateNow ?? false,
+    }),
+
+  chitSyncDraftRoster: (groupId: string) =>
+    rpc<{ group_id: string; participant_count: number; total_cycles: number }>(
+      "chit_sync_draft_roster",
+      { p_group_id: groupId },
+    ),
+
+  chitDeleteGroupPreview: (groupIds: string[]) =>
+    rpc<ChitDeleteGroupPreviewRow[]>("chit_delete_group_preview", { p_group_ids: groupIds }),
+
+  chitDeleteGroup: (groupId: string, reason: string) =>
+    rpc<{ deleted: boolean; id: string; name: string }>("chit_delete_group", {
+      p_group_id: groupId,
+      p_reason: reason,
+    }),
+
+  chitBulkDeleteGroups: (ids: string[], reason: string, requestId: string) =>
+    rpc<BulkBatchOutcome>("chit_bulk_delete_groups", {
+      p_ids: ids,
+      p_reason: reason,
+      p_request_id: requestId,
+    }),
+
+  chitFlowSummary: (input?: {
+    groupId?: string | null;
+    from?: string | null;
+    to?: string | null;
+    cycleNo?: number | null;
+    grain?: "day" | "month";
+  }) =>
+    rpc<ChitFlowSummary>("chit_flow_summary", {
+      p_group_id: input?.groupId || null,
+      p_from: input?.from || null,
+      p_to: input?.to || null,
+      p_cycle_no: input?.cycleNo ?? null,
+      p_grain: input?.grain ?? "month",
     }),
 
   chitRemoveMember: (groupId: string, memberId: string, reason: string) =>
@@ -858,12 +1083,25 @@ export const financeRepo = {
   chitGenerateCycleDues: (groupId: string, cycleId: string) =>
     rpc<number>("chit_generate_cycle_dues", { p_group_id: groupId, p_cycle_id: cycleId }),
 
-  chitRecordInstallment: (installmentId: string, method: string, externalRef?: string) =>
+  chitRecordInstallment: (
+    installmentId: string,
+    method: string,
+    externalRef?: string,
+    options?: {
+      amountPaise?: number | string | null;
+      occurredAt?: string | null;
+      note?: string | null;
+      idempotencyKey?: string;
+    },
+  ) =>
     rpc<string>("chit_record_installment", {
       p_installment_id: installmentId,
       p_method: method,
       p_external_ref: externalRef || null,
-      p_idempotency_key: crypto.randomUUID(),
+      p_idempotency_key: options?.idempotencyKey ?? crypto.randomUUID(),
+      p_amount_paise: options?.amountPaise ?? null,
+      p_occurred_at: options?.occurredAt || null,
+      p_note: options?.note || null,
     }),
 
   chitEligibleMembers: (cycleId: string) =>
@@ -1346,6 +1584,19 @@ export const financeRepo = {
   memberMyChitDues: () => rpc<ChitDueRow[]>("my_chit_dues"),
   memberMyEmergency: () => rpc<JsonRecord>("member_my_emergency"),
   memberMyZythuna: () => rpc<JsonRecord>("member_my_zythuna"),
+
+  memberRequestFundParticipation: (fundCode: FundCode, termsAccepted = false, note?: string) =>
+    rpc<string>("member_request_fund_participation", {
+      p_fund_code: fundCode,
+      p_terms_accepted: termsAccepted,
+      p_note: note || null,
+    }),
+
+  memberRequestFundExit: (fundCode: FundCode, reason: string) =>
+    rpc<void>("member_request_fund_exit", {
+      p_fund_code: fundCode,
+      p_reason: reason,
+    }),
 
   memberSubmitTopup: (input: {
     amountPaise: string;

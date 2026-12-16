@@ -7,13 +7,15 @@ Before executing migrations `18` through `22` on staging or production Supabase:
 3. Verify the staging backup restores cleanly before touching production.
 
 ## 2. Migration Execution Order
-Run each full file sequentially inside the **Supabase SQL Editor** (or authorized Supabase CLI) on **staging first**, verify, then run on production:
-1. `18_upgrade_foundation.sql`
-2. `19_people_roles_bulk.sql`
-3. `20_finance_categories_transactions.sql`
-4. `21_chit_upgrade_draws.sql`
-5. `22_remaining_modules_bulk.sql`
-6. `23_verify_all.sql` (read-only verification — confirm zero `anon` privileges, RLS enabled on all new tables, and 0 unbalanced ledger transactions).
+
+### Recommended (PRD 3 Consolidated Upgrade — v3.0.0)
+Run inside **Supabase SQL Editor** on **staging first**, verify, then run on production after taking a backup:
+1. `00_read_only_preflight.sql` (save baseline snapshot).
+2. `01_PRD3_DATABASE_UPGRADE.sql` (single transactional, idempotent consolidated upgrade to `3.0.0` — safe whether `18`–`27` were previously applied or partially applied).
+3. `02_DATABASE_VERIFICATION.sql` (`BEGIN READ ONLY; ... COMMIT;` — confirms schema version `3.0.0`, zero duplicate RPC overloads, `DEF-10` fix `memo = 'final'`, RLS on all tables, restricted `anon` surface, 0 unbalanced ledger transactions, 0 missing final postings, and chit integrity).
+4. **Staging only:** `staging/03_PRD3_STAGING_INTEGRATION_TESTS.sql` (`BEGIN; ... ROLLBACK;`).
+
+> Note: Prior modular migrations `18`–`27` remain preserved in `docs/db/supabase-sql/` as historical migration chain documentation and must not be deleted or rewritten.
 
 ## 3. Additive Rollback Policy
 Never reset the database, disable RLS, rerun blanket grant block `07`, or drop historical tables/ledger rows during rollback.

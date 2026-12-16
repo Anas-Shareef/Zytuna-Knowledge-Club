@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { RecordChitPaymentPanel, type ChitInstallmentOption } from "@/components/chit-payment-panel";
 import { LiveState } from "@/components/live-money-pages";
 import {
   BulkPreviewPanel,
@@ -36,7 +37,7 @@ import {
   type EnhancedColumn,
 } from "@/components/ui-kit";
 import { toFinanceError } from "@/lib/finance-errors";
-import { financeRepo, type JsonRecord } from "@/lib/finance-repositories";
+import { financeRepo, type FundCode, type JsonRecord } from "@/lib/finance-repositories";
 import { formatDateIN, formatDateTimeIN, formatPaise } from "@/lib/format";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 
@@ -57,8 +58,66 @@ type MemberRow = {
   rejection_reason?: string | null;
   deleted_at?: string | null;
   updated_at?: string | null;
+  chit_status?: string | null;
+  wallet_status?: string | null;
+  emergency_status?: string | null;
+  zythuna_status?: string | null;
+  active_chit_scheme?: string | null;
   total_count?: number;
 };
+
+type DrawerTabKey =
+  | "overview"
+  | "memberships"
+  | "chit"
+  | "wallet"
+  | "emergency"
+  | "zythuna"
+  | "transactions"
+  | "history";
+
+const FUND_OPTIONS: { code: FundCode; label: string }[] = [
+  { code: "chit", label: "Chit Fund" },
+  { code: "wallet", label: "Wallet" },
+  { code: "emergency", label: "Emergency Fund" },
+  { code: "zythuna", label: "Zytuna Fund" },
+];
+
+const FUND_STATUS_LABELS: Record<string, string> = {
+  not_enrolled: "Not enrolled",
+  requested: "Requested",
+  approved: "Approved",
+  rejected: "Rejected",
+  suspended: "Suspended",
+  exit_pending: "Exit pending",
+  ended: "Ended",
+};
+
+function shortFundBadge(label: string, status?: string | null) {
+  const st = status || "not_enrolled";
+  const colorMap: Record<string, { bg: string; fg: string }> = {
+    approved: { bg: "var(--success-bg)", fg: "var(--success)" },
+    requested: { bg: "var(--warning-bg)", fg: "var(--warning)" },
+    exit_pending: { bg: "var(--warning-bg)", fg: "var(--warning)" },
+    rejected: { bg: "var(--danger-bg)", fg: "var(--danger)" },
+    suspended: { bg: "var(--danger-bg)", fg: "var(--danger)" },
+    ended: { bg: "var(--surface-muted)", fg: "var(--ink-500)" },
+    not_enrolled: { bg: "var(--surface-muted)", fg: "var(--ink-500)" },
+  };
+  const defaultPalette = { bg: "var(--surface-muted)", fg: "var(--ink-500)" };
+  const palette = colorMap[st] ?? defaultPalette;
+  return (
+    <span
+      key={label}
+      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+      style={{ background: palette.bg, color: palette.fg }}
+      title={`${label}: ${FUND_STATUS_LABELS[st] ?? st}`}
+    >
+      <span>{label}:</span>
+      <span>{FUND_STATUS_LABELS[st] ?? st}</span>
+    </span>
+  );
+}
 
 type MemberStats = {
   total: number;
@@ -118,6 +177,8 @@ function exportCsv(rows: MemberRow[]) {
 export function MembersPage() {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("");
+  const [fundFilter, setFundFilter] = useState<"" | FundCode>("");
+  const [fundStatusFilter, setFundStatusFilter] = useState("");
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [page, setPage] = useState(0);
@@ -127,7 +188,21 @@ export function MembersPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const [drawerMember, setDrawerMember] = useState<MemberRow | null>(null);
-  const [drawerTab, setDrawerTab] = useState<"profile" | "funds" | "transactions" | "activity">("profile");
+  const [drawerTab, setDrawerTab] = useState<DrawerTabKey>("overview");
+  const [recordChitPaymentOpen, setRecordChitPaymentOpen] = useState(false);
+  const [fundActionDraft, setFundActionDraft] = useState<{
+    fundCode: FundCode;
+    status: "approved" | "rejected" | "suspended" | "ended";
+  } | null>(null);
+  const [fundEffectiveDate, setFundEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [fundActionReason, setFundActionReason] = useState("");
+
+  const [bulkFundOpen, setBulkFundOpen] = useState(false);
+  const [bulkFundRows, setBulkFundRows] = useState<MemberRow[]>([]);
+  const [bulkFundCode, setBulkFundCode] = useState<FundCode>("chit");
+  const [bulkFundTargetStatus, setBulkFundTargetStatus] = useState<"approved" | "rejected" | "suspended" | "ended">("approved");
+  const [bulkFundEffectiveDate, setBulkFundEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [bulkFundResults, setBulkFundResults] = useState<BulkResultItem[] | null>(null);
   const [editName, setEditName] = useState("");
   const [editEmail, setEditEmail] = useState("");
   const [editPhone, setEditPhone] = useState("");
@@ -194,7 +269,7 @@ export function MembersPage() {
   });
 
   const listQuery = useQuery({
-    queryKey: ["members", deferredSearch, statusFilter, page, pageSize],
+    queryKey: ["members", deferredSearch, statusFilter, fundFilter, fundStatusFilter, page, pageSize],
     enabled: isSupabaseConfigured,
     queryFn: async (): Promise<{ rows: MemberRow[]; count: number }> => {
       try {
@@ -204,6 +279,8 @@ export function MembersPage() {
           p_limit: pageSize,
           p_offset: page * pageSize,
           p_include_archived: statusFilter === "archived",
+          p_fund_code: fundFilter || null,
+          p_fund_status: fundStatusFilter || null,
         });
         return { rows: rows ?? [], count: rows?.[0]?.total_count ?? 0 };
       } catch {
@@ -243,8 +320,72 @@ export function MembersPage() {
 
   const invalidateMembers = () => {
     void queryClient.invalidateQueries({ queryKey: ["members"] });
+    void queryClient.invalidateQueries({ queryKey: ["chit"] });
     void queryClient.invalidateQueries({ queryKey: ["nav-badges"] });
   };
+
+  const singleFundMutation = useMutation({
+    mutationFn: () => {
+      if (!drawerMember || !fundActionDraft) throw new Error("Missing fund action");
+      return financeRepo.memberSetFundMembership({
+        memberId: drawerMember.id,
+        fundCode: fundActionDraft.fundCode,
+        status: fundActionDraft.status,
+        effectiveDate: fundEffectiveDate,
+        reason: fundActionReason.trim() || null,
+      });
+    },
+    onSuccess: () => {
+      toast.success("Fund participation updated.");
+      setFundActionDraft(null);
+      setFundActionReason("");
+      invalidateMembers();
+      void detailQuery.refetch();
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const bulkFundPreflightQuery = useQuery({
+    queryKey: [
+      "members",
+      "bulk-fund-preflight",
+      bulkFundOpen,
+      bulkFundRows.map((r) => r.id),
+      bulkFundCode,
+      bulkFundTargetStatus,
+      bulkFundEffectiveDate,
+    ],
+    enabled: bulkFundOpen && bulkFundRows.length > 0 && isSupabaseConfigured,
+    queryFn: () =>
+      financeRepo.bulkFundMembershipPreflight(
+        bulkFundRows.map((r) => r.id),
+        bulkFundCode,
+        bulkFundTargetStatus,
+        bulkFundEffectiveDate,
+      ),
+  });
+
+  const bulkFundExecuteMutation = useMutation({
+    mutationFn: ({ reason, requestId }: { reason: string; requestId: string }) => {
+      const eligibleIds = (bulkFundPreflightQuery.data ?? []).filter((p) => p.eligible).map((p) => p.id);
+      if (eligibleIds.length === 0) throw new Error("No eligible members selected for this fund update");
+      return financeRepo.bulkFundMembershipExecute({
+        memberIds: eligibleIds,
+        fundCode: bulkFundCode,
+        targetStatus: bulkFundTargetStatus,
+        effectiveDate: bulkFundEffectiveDate,
+        reason,
+        requestId,
+      });
+    },
+    onSuccess: (res) => {
+      setBulkFundResults(res.results);
+      setSelectedIds(new Set());
+      invalidateMembers();
+      toast.success("Bulk fund participation update completed.");
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -438,7 +579,9 @@ export function MembersPage() {
 
   const openMemberDrawer = (row: MemberRow) => {
     setDrawerMember(row);
-    setDrawerTab("profile");
+    setDrawerTab("overview");
+    setFundActionDraft(null);
+    setFundActionReason("");
     setEditName(row.full_name);
     setEditEmail(row.email ?? "");
     setEditPhone(row.phone ?? "");
@@ -500,6 +643,26 @@ export function MembersPage() {
       label: "Status",
       sortable: true,
       render: (row) => <StatusPill status={row.status} />,
+    },
+    {
+      key: "fund_access",
+      label: "Fund Access",
+      minWidth: 260,
+      render: (row) => (
+        <div className="space-y-1">
+          <div className="flex flex-wrap gap-1">
+            {shortFundBadge("Chit", row.chit_status)}
+            {shortFundBadge("Wallet", row.wallet_status)}
+            {shortFundBadge("Emg", row.emergency_status)}
+            {shortFundBadge("Zytuna", row.zythuna_status)}
+          </div>
+          {row.active_chit_scheme ? (
+            <p className="text-[11px]" style={{ color: "var(--brand-700)" }}>
+              Scheme: {row.active_chit_scheme}
+            </p>
+          ) : null}
+        </div>
+      ),
     },
     {
       key: "joined_at",
@@ -602,6 +765,19 @@ export function MembersPage() {
   ];
 
   const bulkActions: BulkActionDef<MemberRow>[] = [
+    {
+      key: "fund_membership",
+      label: "Manage Fund Access",
+      icon: <ShieldCheck size={13} />,
+      tone: "primary",
+      disabledReason: (rows) =>
+        rows.some((r) => r.status !== "archived") ? null : "Cannot update archived members",
+      onTrigger: (rows) => {
+        setBulkFundRows(rows);
+        setBulkFundResults(null);
+        setBulkFundOpen(true);
+      },
+    },
     {
       key: "approve",
       label: "Approve",
@@ -722,29 +898,67 @@ export function MembersPage() {
         <StatCard label="New in 30 Days" value={String(stats?.new_30d ?? 0)} icon={CheckCircle2} comparisonText="Recent signups" />
       </div>
 
-      {/* Status Tabs */}
-      <div className="zk-scroll flex flex-wrap gap-1 overflow-x-auto pb-1" role="tablist" aria-label="Member status filter">
-        {STATUS_TABS.map((tab) => {
-          const active = statusFilter === tab.key;
-          const count = tab.key === "" ? stats?.total : stats?.[tab.key as keyof MemberStats];
-          return (
-            <button
-              key={tab.key || "all"}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => {
-                setStatusFilter(tab.key);
-                setSelectedIds(new Set());
-                setPage(0);
-              }}
-              className={active ? "zk-btn zk-btn-primary zk-btn-sm" : "zk-btn zk-btn-secondary zk-btn-sm"}
-            >
-              {tab.label}
-              {typeof count === "number" ? ` (${count})` : ""}
-            </button>
-          );
-        })}
+      {/* Status & Fund Filters */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="zk-scroll flex flex-wrap gap-1 overflow-x-auto pb-1" role="tablist" aria-label="Member status filter">
+          {STATUS_TABS.map((tab) => {
+            const active = statusFilter === tab.key;
+            const count = tab.key === "" ? stats?.total : stats?.[tab.key as keyof MemberStats];
+            return (
+              <button
+                key={tab.key || "all"}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setStatusFilter(tab.key);
+                  setSelectedIds(new Set());
+                  setPage(0);
+                }}
+                className={active ? "zk-btn zk-btn-primary zk-btn-sm" : "zk-btn zk-btn-secondary zk-btn-sm"}
+              >
+                {tab.label}
+                {typeof count === "number" ? ` (${count})` : ""}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Filter by fund"
+            value={fundFilter}
+            onChange={(e) => {
+              setFundFilter(e.target.value as "" | FundCode);
+              setPage(0);
+            }}
+            className="zk-select h-8 text-[12px]"
+          >
+            <option value="">All Funds</option>
+            <option value="chit">Chit Fund</option>
+            <option value="wallet">Wallet</option>
+            <option value="emergency">Emergency Fund</option>
+            <option value="zythuna">Zytuna Fund</option>
+          </select>
+          <select
+            aria-label="Filter by fund status"
+            value={fundStatusFilter}
+            onChange={(e) => {
+              setFundStatusFilter(e.target.value);
+              setPage(0);
+            }}
+            className="zk-select h-8 text-[12px]"
+          >
+            <option value="">Any Fund Status</option>
+            <option value="requested">Requested (Pending)</option>
+            <option value="approved">Approved / Enabled</option>
+            <option value="not_enrolled">Not Enrolled</option>
+            <option value="exit_pending">Exit Pending</option>
+            <option value="suspended">Suspended</option>
+            <option value="rejected">Rejected</option>
+            <option value="ended">Ended</option>
+          </select>
+        </div>
       </div>
 
       {listQuery.error ? (
@@ -929,7 +1143,7 @@ export function MembersPage() {
                       Reject
                     </button>
                   </>
-                ) : drawerTab === "profile" && drawerMember.status !== "archived" ? (
+                ) : drawerTab === "overview" && drawerMember.status !== "archived" ? (
                   <button
                     type="button"
                     disabled={updateProfileMutation.isPending}
@@ -949,26 +1163,33 @@ export function MembersPage() {
         }
       >
         {drawerMember ? (
-          <div className="space-y-5">
-            <div className="flex items-center gap-2">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
               <StatusPill status={drawerMember.status} />
               <StatusPill status={drawerMember.kyc_status ?? "pending"} label={`KYC: ${drawerMember.kyc_status ?? "pending"}`} />
+              {drawerMember.active_chit_scheme ? (
+                <span className="zk-pill zk-pill-info">{drawerMember.active_chit_scheme}</span>
+              ) : null}
             </div>
 
-            <div className="flex flex-wrap gap-1 rounded-[10px] p-1" style={{ background: "var(--surface-muted)", border: "1px solid var(--border)" }}>
+            <div className="zk-scroll flex flex-wrap gap-1 rounded-[10px] p-1" style={{ background: "var(--surface-muted)", border: "1px solid var(--border)" }}>
               {(
                 [
-                  ["profile", "Profile"],
-                  ["funds", "Wallet & Funds"],
+                  ["overview", "Overview"],
+                  ["memberships", "Fund Memberships"],
+                  ["chit", "Chit Fund"],
+                  ["wallet", "Wallet"],
+                  ["emergency", "Emergency Fund"],
+                  ["zythuna", "Zytuna Fund"],
                   ["transactions", "Transactions"],
-                  ["activity", "Activity"],
+                  ["history", "History"],
                 ] as const
               ).map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => setDrawerTab(key)}
-                  className="flex-1 rounded-[8px] px-2 py-1 text-[11.5px] font-semibold transition"
+                  className="rounded-[8px] px-2.5 py-1 text-[11.5px] font-semibold transition"
                   style={{
                     background: drawerTab === key ? "var(--surface)" : "transparent",
                     color: drawerTab === key ? "var(--brand-800)" : "var(--ink-500)",
@@ -979,7 +1200,7 @@ export function MembersPage() {
               ))}
             </div>
 
-            {drawerTab === "profile" ? (
+            {drawerTab === "overview" ? (
               <div className="space-y-3.5">
                 <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
                   Full Name
@@ -1008,52 +1229,284 @@ export function MembersPage() {
                   <textarea value={notesDraft} onChange={(e) => setNotesDraft(e.target.value)} disabled={drawerMember.status === "archived"} className="zk-textarea" rows={3} />
                 </label>
               </div>
-            ) : drawerTab === "funds" ? (
+            ) : drawerTab === "memberships" ? (
+              <div className="space-y-3 text-[12.5px]">
+                {FUND_OPTIONS.map((f) => {
+                  const mship = ((detailQuery.data?.["fund_memberships"] as Record<string, JsonRecord> | undefined) ?? {})[f.code] ?? {};
+                  const st = String(mship["status"] ?? "not_enrolled");
+                  const isEditingThis = fundActionDraft?.fundCode === f.code;
+                  return (
+                    <div key={f.code} className="space-y-2 rounded-[12px] p-3.5" style={{ border: "1px solid var(--border)", background: "var(--surface)" }}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <p className="font-semibold" style={{ color: "var(--ink-900)" }}>{f.label}</p>
+                            <StatusPill status={st} />
+                          </div>
+                          <p className="mt-0.5 text-[11px]" style={{ color: "var(--ink-500)" }}>
+                            {mship["requested_at"] ? `Req ${formatDateIN(String(mship["requested_at"]))}` : "No request date"}
+                            {mship["approved_at"] ? ` · Appr ${formatDateIN(String(mship["approved_at"]))}` : ""}
+                            {mship["effective_date"] ? ` · Eff ${formatDateIN(String(mship["effective_date"]))}` : ""}
+                          </p>
+                          {mship["reason"] ? (
+                            <p className="mt-0.5 text-[11px]" style={{ color: "var(--ink-600)" }}>Reason: {String(mship["reason"])}</p>
+                          ) : null}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {st !== "approved" ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFundActionDraft({ fundCode: f.code, status: "approved" });
+                                setFundActionReason(f.code === "wallet" ? "Enable wallet access" : `Approve ${f.label}`);
+                              }}
+                              className="zk-btn zk-btn-primary zk-btn-sm"
+                            >
+                              {f.code === "wallet" ? "Enable" : "Approve"}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFundActionDraft({ fundCode: f.code, status: "ended" });
+                                setFundActionReason("");
+                              }}
+                              className="zk-btn zk-btn-secondary zk-btn-sm"
+                            >
+                              End
+                            </button>
+                          )}
+                          {st === "requested" ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFundActionDraft({ fundCode: f.code, status: "rejected" });
+                                setFundActionReason("");
+                              }}
+                              className="zk-btn zk-btn-destructive zk-btn-sm"
+                            >
+                              Reject
+                            </button>
+                          ) : st === "approved" ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFundActionDraft({ fundCode: f.code, status: "suspended" });
+                                setFundActionReason("");
+                              }}
+                              className="zk-btn zk-btn-secondary zk-btn-sm"
+                              style={{ color: "var(--warning)" }}
+                            >
+                              Suspend
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                      {isEditingThis ? (
+                        <div className="space-y-2 rounded-[10px] p-2.5" style={{ background: "var(--surface-muted)" }}>
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="grid gap-1 text-[11px] font-medium">
+                              Effective Date
+                              <input type="date" value={fundEffectiveDate} onChange={(e) => setFundEffectiveDate(e.target.value)} className="zk-input h-8 text-[12px]" />
+                            </label>
+                            <label className="grid gap-1 text-[11px] font-medium">
+                              Reason {fundActionDraft.status !== "approved" ? "(min 3 chars)" : "(optional)"}
+                              <input value={fundActionReason} onChange={(e) => setFundActionReason(e.target.value)} className="zk-input h-8 text-[12px]" placeholder="Audit reason..." />
+                            </label>
+                          </div>
+                          <div className="flex justify-end gap-1.5">
+                            <button type="button" onClick={() => setFundActionDraft(null)} className="zk-btn zk-btn-ghost zk-btn-sm">Cancel</button>
+                            <button
+                              type="button"
+                              disabled={singleFundMutation.isPending || (fundActionDraft.status !== "approved" && fundActionReason.trim().length < 3)}
+                              onClick={() => singleFundMutation.mutate()}
+                              className="zk-btn zk-btn-primary zk-btn-sm"
+                            >
+                              {singleFundMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : null}
+                              Confirm {fundActionDraft.status}
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : drawerTab === "chit" ? (
+              <div className="space-y-3 text-[12.5px]">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] p-3" style={{ background: "var(--surface-muted)", border: "1px solid var(--border)" }}>
+                  <div>
+                    <p className="font-semibold" style={{ color: "var(--ink-900)" }}>Chit Participation &amp; Collections</p>
+                    <p className="text-[11px]" style={{ color: "var(--ink-500)" }}>
+                      Status: {FUND_STATUS_LABELS[String((((detailQuery.data?.["fund_memberships"] as Record<string, JsonRecord> | undefined) ?? {})["chit"]?.["status"]) ?? "not_enrolled")]}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={((detailQuery.data?.["chit_installments"] as ChitInstallmentOption[] | undefined) ?? []).every((i) => i.status === "paid" || i.status === "waived")}
+                    onClick={() => setRecordChitPaymentOpen(true)}
+                    className="zk-btn zk-btn-primary zk-btn-sm"
+                  >
+                    <Plus size={13} /> Record Chit Payment
+                  </button>
+                </div>
+
+                {((detailQuery.data?.["chit_groups"] as JsonRecord[]) ?? []).length === 0 ? (
+                  <EmptyState title="No chit schemes" message="This member is not enrolled in an active or historical chit scheme." />
+                ) : (
+                  ((detailQuery.data?.["chit_groups"] as JsonRecord[]) ?? []).map((g) => (
+                    <div key={String(g["group_id"])} className="space-y-1.5 rounded-[12px] p-3" style={{ border: "1px solid var(--border)" }}>
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold" style={{ color: "var(--ink-900)" }}>
+                          {String(g["group_name"])} · Ticket #{String(g["ticket_no"])}
+                        </span>
+                        <StatusPill status={String(g["group_status"])} />
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-[11.5px]">
+                        <div>
+                          <span style={{ color: "var(--ink-500)" }}>Verified Paid</span>
+                          <p className="font-semibold" style={{ color: "var(--success)" }}>{formatPaise(Number(g["total_paid_paise"] ?? 0))}</p>
+                        </div>
+                        <div>
+                          <span style={{ color: "var(--ink-500)" }}>Pending Approval</span>
+                          <p className="font-semibold">{formatPaise(Number(g["pending_approval_paise"] ?? 0))}</p>
+                        </div>
+                        <div>
+                          <span style={{ color: "var(--ink-500)" }}>Outstanding</span>
+                          <p className="font-semibold" style={{ color: Number(g["total_outstanding_paise"] ?? 0) > 0 ? "var(--danger)" : "var(--ink-900)" }}>
+                            {formatPaise(Number(g["total_outstanding_paise"] ?? 0))}
+                          </p>
+                        </div>
+                      </div>
+                      <p className="text-[11px]" style={{ color: "var(--ink-600)" }}>
+                        Receiver Status: <strong>{g["is_prized"] ? `Received (Cycle ${String(g["prize_cycle_no"])})` : "Eligible / Pending Draw"}</strong>
+                      </p>
+                    </div>
+                  ))
+                )}
+
+                {((detailQuery.data?.["chit_payouts"] as JsonRecord[]) ?? []).length > 0 ? (
+                  <div className="rounded-[12px] p-3" style={{ border: "1px solid var(--border)" }}>
+                    <p className="mb-2 font-semibold" style={{ color: "var(--ink-900)" }}>Chit Payout History</p>
+                    {((detailQuery.data?.["chit_payouts"] as JsonRecord[]) ?? []).map((p) => (
+                      <div key={String(p["id"])} className="flex items-center justify-between py-1 text-[12px]">
+                        <span>{String(p["group_name"])} · C{String(p["cycle_no"])}</span>
+                        <span className="font-semibold">{formatPaise(Number(p["amount_paise"] ?? 0))} · {String(p["tx_status"] ?? "queued")}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : drawerTab === "wallet" ? (
               <div className="space-y-3 text-[12.5px]">
                 <div className="rounded-[12px] p-3.5" style={{ border: "1px solid var(--border)", background: "var(--brand-50)" }}>
-                  <p className="zk-overline" style={{ color: "var(--brand-800)" }}>Wallet Buckets</p>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="zk-overline" style={{ color: "var(--brand-800)" }}>Wallet Service &amp; Buckets</p>
+                      <p className="text-[11.5px]" style={{ color: "var(--ink-600)" }}>
+                        Account created: {detailQuery.data?.["wallet_account_exists"] ? "Yes" : "No (enabling creates zero-balance wallet)"} · Freeze status: <strong>{String((detailQuery.data?.["wallet"] as JsonRecord | undefined)?.["wallet_status"] ?? "active")}</strong>
+                      </p>
+                    </div>
+                    {!detailQuery.data?.["wallet_account_exists"] ? (
+                      <button
+                        type="button"
+                        disabled={singleFundMutation.isPending}
+                        onClick={() =>
+                          financeRepo
+                            .memberSetFundMembership({
+                              memberId: drawerMember.id,
+                              fundCode: "wallet",
+                              status: "approved",
+                              effectiveDate: new Date().toISOString().slice(0, 10),
+                              reason: "Enable member wallet access",
+                            })
+                            .then(() => {
+                              toast.success("Wallet account enabled with ₹0 opening balance.");
+                              invalidateMembers();
+                              void detailQuery.refetch();
+                            })
+                            .catch((e) => toast.error(toFinanceError(e).message))
+                        }
+                        className="zk-btn zk-btn-primary zk-btn-sm"
+                      >
+                        Enable Wallet (₹0)
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
                     <div>
                       <span style={{ color: "var(--ink-500)" }}>Available</span>
-                      <p className="font-bold" style={{ color: "var(--ink-900)" }}>
-                        {formatPaise(Number((detailQuery.data?.["wallet"] as JsonRecord | undefined)?.["available_paise"] ?? 0))}
-                      </p>
+                      <p className="font-bold">{formatPaise(Number((detailQuery.data?.["wallet"] as JsonRecord | undefined)?.["available_paise"] ?? 0))}</p>
                     </div>
                     <div>
                       <span style={{ color: "var(--ink-500)" }}>Pending</span>
-                      <p className="font-bold" style={{ color: "var(--ink-900)" }}>
-                        {formatPaise(Number((detailQuery.data?.["wallet"] as JsonRecord | undefined)?.["pending_paise"] ?? 0))}
-                      </p>
+                      <p className="font-bold">{formatPaise(Number((detailQuery.data?.["wallet"] as JsonRecord | undefined)?.["pending_paise"] ?? 0))}</p>
                     </div>
                     <div>
                       <span style={{ color: "var(--ink-500)" }}>Locked</span>
-                      <p className="font-bold" style={{ color: "var(--ink-900)" }}>
-                        {formatPaise(Number((detailQuery.data?.["wallet"] as JsonRecord | undefined)?.["locked_paise"] ?? 0))}
-                      </p>
+                      <p className="font-bold">{formatPaise(Number((detailQuery.data?.["wallet"] as JsonRecord | undefined)?.["locked_paise"] ?? 0))}</p>
                     </div>
                     <div>
-                      <span style={{ color: "var(--ink-500)" }}>Zytuna Total</span>
-                      <p className="font-bold" style={{ color: "var(--ink-900)" }}>
-                        {formatPaise(Number(detailQuery.data?.["zythuna_total_paise"] ?? 0))}
-                      </p>
+                      <span style={{ color: "var(--ink-500)" }}>Withdrawn</span>
+                      <p className="font-bold">{formatPaise(Number((detailQuery.data?.["wallet"] as JsonRecord | undefined)?.["withdrawn_paise"] ?? 0))}</p>
                     </div>
                   </div>
                 </div>
-                <div className="rounded-[12px] p-3.5" style={{ border: "1px solid var(--border)" }}>
-                  <p className="font-semibold" style={{ color: "var(--ink-900)" }}>Chit Groups</p>
-                  {((detailQuery.data?.["chit_groups"] as JsonRecord[]) ?? []).length === 0 ? (
-                    <p className="mt-1 text-[12px]" style={{ color: "var(--ink-500)" }}>Not enrolled in any chit group.</p>
+              </div>
+            ) : drawerTab === "emergency" ? (
+              <div className="space-y-3 text-[12.5px]">
+                <div className="rounded-[12px] p-3" style={{ background: "var(--surface-muted)", border: "1px solid var(--border)" }}>
+                  <div className="flex items-center justify-between">
+                    <span>Verified Emergency Contributions</span>
+                    <strong>{formatPaise(Number(detailQuery.data?.["emergency_contributed_paise"] ?? 0))}</strong>
+                  </div>
+                </div>
+                <div className="rounded-[12px] p-3" style={{ border: "1px solid var(--border)" }}>
+                  <p className="mb-2 font-semibold">Assistance Requests</p>
+                  {((detailQuery.data?.["emergency_requests"] as JsonRecord[]) ?? []).length === 0 ? (
+                    <p className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>No emergency assistance requests.</p>
                   ) : (
-                    <ul className="mt-2 space-y-1.5">
-                      {((detailQuery.data?.["chit_groups"] as JsonRecord[]) ?? []).map((g) => (
-                        <li key={String(g["group_id"])} className="flex justify-between">
-                          <span>{String(g["group_name"])} (#{String(g["ticket_no"])})</span>
-                          <span>{g["is_prized"] ? `Prized C${String(g["prize_cycle_no"])}` : "Active"}</span>
-                        </li>
-                      ))}
-                    </ul>
+                    ((detailQuery.data?.["emergency_requests"] as JsonRecord[]) ?? []).map((r) => (
+                      <div key={String(r["id"])} className="flex items-center justify-between py-1 text-[12px]">
+                        <span>{String(r["reference"])} · {formatPaise(Number(r["amount_requested_paise"] ?? 0))}</span>
+                        <StatusPill status={String(r["stage"])} />
+                      </div>
+                    ))
                   )}
                 </div>
+                {((detailQuery.data?.["emergency_loans"] as JsonRecord[]) ?? []).length > 0 ? (
+                  <div className="rounded-[12px] p-3" style={{ border: "1px solid var(--border)" }}>
+                    <p className="mb-2 font-semibold">Emergency Loans</p>
+                    {((detailQuery.data?.["emergency_loans"] as JsonRecord[]) ?? []).map((l) => (
+                      <div key={String(l["id"])} className="flex items-center justify-between py-1 text-[12px]">
+                        <span>Outstanding: {formatPaise(Number(l["outstanding_paise"] ?? 0))}</span>
+                        <StatusPill status={String(l["status"])} />
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : drawerTab === "zythuna" ? (
+              <div className="space-y-3 text-[12.5px]">
+                <div className="rounded-[12px] p-3" style={{ background: "var(--surface-muted)", border: "1px solid var(--border)" }}>
+                  <div className="flex items-center justify-between">
+                    <span>Verified Zytuna Contributions</span>
+                    <strong>{formatPaise(Number(detailQuery.data?.["zythuna_total_paise"] ?? 0))}</strong>
+                  </div>
+                </div>
+                {((detailQuery.data?.["zythuna_contributions"] as JsonRecord[]) ?? []).length === 0 ? (
+                  <EmptyState title="No Zytuna contributions" message="Member has not submitted Zytuna contributions yet." />
+                ) : (
+                  ((detailQuery.data?.["zythuna_contributions"] as JsonRecord[]) ?? []).map((c) => (
+                    <div key={String(c["id"])} className="flex items-center justify-between rounded-[10px] p-2.5" style={{ border: "1px solid var(--border)" }}>
+                      <span>{String(c["cycle_month"])}</span>
+                      <div className="flex items-center gap-2">
+                        <strong>{formatPaise(Number(c["amount_paise"] ?? 0))}</strong>
+                        <StatusPill status={String(c["status"])} />
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             ) : drawerTab === "transactions" ? (
               <div className="space-y-2 text-[12px]">
@@ -1075,22 +1528,51 @@ export function MembersPage() {
                 )}
               </div>
             ) : (
-              <div className="space-y-2 text-[12px]">
-                {((detailQuery.data?.["activity"] as JsonRecord[]) ?? []).length === 0 ? (
-                  <EmptyState title="No audit activity" message="Changes to this member record will appear here." />
-                ) : (
-                  ((detailQuery.data?.["activity"] as JsonRecord[]) ?? []).map((a) => (
-                    <div key={String(a["id"])} className="rounded-[10px] p-2.5" style={{ background: "var(--surface-muted)" }}>
-                      <p className="font-mono font-semibold" style={{ color: "var(--ink-900)" }}>{String(a["action"])}</p>
-                      <p style={{ color: "var(--ink-500)" }}>{formatDateTimeIN(String(a["created_at"]))}</p>
-                    </div>
-                  ))
-                )}
+              <div className="space-y-3 text-[12px]">
+                {((detailQuery.data?.["membership_history"] as JsonRecord[]) ?? []).length > 0 ? (
+                  <div className="space-y-1.5">
+                    <p className="font-semibold" style={{ color: "var(--ink-900)" }}>Fund Membership History</p>
+                    {((detailQuery.data?.["membership_history"] as JsonRecord[]) ?? []).map((h) => (
+                      <div key={String(h["id"])} className="rounded-[10px] p-2.5" style={{ border: "1px solid var(--border)" }}>
+                        <p className="font-semibold" style={{ color: "var(--ink-900)" }}>
+                          {String(h["fund_code"]).toUpperCase()}: {String(h["previous_status"] ?? "none")} → {String(h["new_status"])}
+                        </p>
+                        <p style={{ color: "var(--ink-500)" }}>
+                          By {String(h["actor_name"])} · {formatDateTimeIN(String(h["created_at"]))}
+                          {h["reason"] ? ` · ${String(h["reason"])}` : ""}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                <div className="space-y-1.5">
+                  <p className="font-semibold" style={{ color: "var(--ink-900)" }}>Audit Activity</p>
+                  {((detailQuery.data?.["activity"] as JsonRecord[]) ?? []).length === 0 ? (
+                    <EmptyState title="No audit activity" message="Changes to this member record will appear here." />
+                  ) : (
+                    ((detailQuery.data?.["activity"] as JsonRecord[]) ?? []).map((a) => (
+                      <div key={String(a["id"])} className="rounded-[10px] p-2.5" style={{ background: "var(--surface-muted)" }}>
+                        <p className="font-mono font-semibold" style={{ color: "var(--ink-900)" }}>{String(a["action"])}</p>
+                        <p style={{ color: "var(--ink-500)" }}>{formatDateTimeIN(String(a["created_at"]))}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
             )}
           </div>
         ) : null}
       </SidePanel>
+
+      <RecordChitPaymentPanel
+        open={recordChitPaymentOpen}
+        onClose={() => setRecordChitPaymentOpen(false)}
+        installments={(detailQuery.data?.["chit_installments"] as ChitInstallmentOption[] | undefined) ?? []}
+        onSuccess={() => {
+          void detailQuery.refetch();
+          invalidateMembers();
+        }}
+      />
 
       {/* Reject Panel */}
       <SidePanel
@@ -1273,6 +1755,69 @@ export function MembersPage() {
           className="zk-textarea font-mono text-[12px]"
         />
       </SidePanel>
+
+      {/* Bulk Fund Membership Panel */}
+      <BulkPreviewPanel
+        open={bulkFundOpen}
+        onClose={() => {
+          setBulkFundOpen(false);
+          setBulkFundResults(null);
+        }}
+        title="Bulk Fund Membership Update"
+        subtitle={`${bulkFundRows.length} selected member(s). Enabling Wallet creates at most one wallet account without posting money.`}
+        eligibleCount={(bulkFundPreflightQuery.data ?? []).filter((p) => p.eligible).length}
+        blockedItems={(bulkFundPreflightQuery.data ?? [])
+          .filter((p) => !p.eligible)
+          .map((p) => ({ id: p.id, label: `${p.label} (${p.current_status})`, reason: p.reason }))}
+        beforeAfterPreview={[
+          {
+            field: FUND_OPTIONS.find((f) => f.code === bulkFundCode)?.label ?? bulkFundCode,
+            before: "Mixed current status",
+            after: `${FUND_STATUS_LABELS[bulkFundTargetStatus] ?? bulkFundTargetStatus} (eff. ${bulkFundEffectiveDate})`,
+          },
+        ]}
+        tone={bulkFundTargetStatus === "suspended" || bulkFundTargetStatus === "rejected" ? "danger" : "warning"}
+        isSubmitting={bulkFundExecuteMutation.isPending || bulkFundPreflightQuery.isLoading}
+        results={bulkFundResults}
+        onConfirm={(reason, requestId) => bulkFundExecuteMutation.mutate({ reason, requestId })}
+      >
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="grid gap-1 text-[12px] font-medium" style={{ color: "var(--ink-700)" }}>
+            Fund / Service
+            <select
+              value={bulkFundCode}
+              onChange={(e) => setBulkFundCode(e.target.value as FundCode)}
+              className="zk-select"
+            >
+              {FUND_OPTIONS.map((f) => (
+                <option key={f.code} value={f.code}>{f.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-[12px] font-medium" style={{ color: "var(--ink-700)" }}>
+            Target Status
+            <select
+              value={bulkFundTargetStatus}
+              onChange={(e) => setBulkFundTargetStatus(e.target.value as typeof bulkFundTargetStatus)}
+              className="zk-select"
+            >
+              <option value="approved">Approved / Enable</option>
+              <option value="rejected">Rejected</option>
+              <option value="suspended">Suspended</option>
+              <option value="ended">Ended</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-[12px] font-medium" style={{ color: "var(--ink-700)" }}>
+            Effective Date
+            <input
+              type="date"
+              value={bulkFundEffectiveDate}
+              onChange={(e) => setBulkFundEffectiveDate(e.target.value)}
+              className="zk-input"
+            />
+          </label>
+        </div>
+      </BulkPreviewPanel>
 
       {/* Bulk Preflight & Execution Panel */}
       <BulkPreviewPanel

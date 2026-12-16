@@ -78,16 +78,17 @@ export function AreaTrendChart({
   const plotWidth = width - padLeft - padRight;
   const plotHeight = height - padTop - padBottom;
 
-  const safePoints = useMemo(
-    () =>
-      points.length >= 2
-        ? points
-        : [
-            { label: "Start", primary: 0, secondary: 0 },
-            { label: "Current", primary: 0, secondary: 0 },
-          ],
-    [points],
-  );
+  const safePoints = useMemo(() => {
+    if (points.length >= 2) return points;
+    const single = points[0];
+    if (points.length === 1 && single) {
+      return [{ label: "Prior", primary: 0, secondary: 0 }, single];
+    }
+    return [
+      { label: "Start", primary: 0, secondary: 0 },
+      { label: "Current", primary: 0, secondary: 0 },
+    ];
+  }, [points]);
 
   const {
     maxValue,
