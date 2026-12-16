@@ -4,29 +4,33 @@ import {
   Activity,
   Bell,
   BellRing,
+  Bookmark,
+  CalendarClock,
   Check,
   CheckCheck,
   Download,
   FileSpreadsheet,
   Filter,
   Loader2,
+  Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   ScanLine,
   Search,
   Send,
   Settings as SettingsIcon,
   ShieldCheck,
+  Trash2,
   TrendingUp,
   Users,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AreaTrendChart } from "@/components/charts";
 import { LiveState } from "@/components/live-money-pages";
 import { useSupabaseSession } from "@/components/supabase-session-gate";
-import { EmptyState, PageHeader, StatCard, StatusPill } from "@/components/ui-kit";
+import { ConfirmActionBanner, EmptyState, PageHeader, SidePanel, StatCard, StatusPill } from "@/components/ui-kit";
 import { hasUserPermission } from "@/lib/auth-context";
 import { toFinanceError } from "@/lib/finance-errors";
 import {
@@ -59,14 +63,45 @@ function downloadCsv(filename: string, headers: string[], rows: (string | number
 type AnalyticsTab = "growth" | "money" | "funds" | "operations";
 
 export function AnalyticsPage() {
+  const queryClient = useQueryClient();
   const [period, setPeriod] = useState("30D");
   const [moduleFilter, setModuleFilter] = useState<string>("");
   const [tab, setTab] = useState<AnalyticsTab>("growth");
+  const [saveViewOpen, setSaveViewOpen] = useState(false);
+  const [viewName, setViewName] = useState("");
+  const [viewShared, setViewShared] = useState(false);
 
   const query = useQuery({
     queryKey: ["analytics", period, moduleFilter],
     enabled: isSupabaseConfigured,
     queryFn: () => financeRepo.analyticsOverview(period, moduleFilter || null),
+  });
+
+  const savedViewsQuery = useQuery({
+    queryKey: ["saved-views", "analytics"],
+    enabled: isSupabaseConfigured,
+    queryFn: () => financeRepo.savedViewsList("analytics"),
+  });
+
+  const saveViewMut = useMutation({
+    mutationFn: () =>
+      financeRepo.savedViewSave("analytics", viewName, { period, moduleFilter, tab }, viewShared),
+    onSuccess: () => {
+      toast.success("Analytics view saved.");
+      setSaveViewOpen(false);
+      setViewName("");
+      void queryClient.invalidateQueries({ queryKey: ["saved-views", "analytics"] });
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const deleteViewMut = useMutation({
+    mutationFn: (id: string) => financeRepo.savedViewDelete(id),
+    onSuccess: () => {
+      toast.success("Saved view deleted.");
+      void queryClient.invalidateQueries({ queryKey: ["saved-views", "analytics"] });
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
   });
 
   const data = query.data;
@@ -137,6 +172,14 @@ export function AnalyticsPage() {
             </select>
             <button
               type="button"
+              onClick={() => setSaveViewOpen(true)}
+              disabled={!isSupabaseConfigured}
+              className="zk-btn zk-btn-secondary zk-btn-sm"
+            >
+              <Bookmark size={14} /> Save View
+            </button>
+            <button
+              type="button"
               onClick={exportCsv}
               disabled={!data}
               className="zk-btn zk-btn-secondary zk-btn-sm"
@@ -146,6 +189,75 @@ export function AnalyticsPage() {
           </>
         }
       />
+
+      {(savedViewsQuery.data ?? []).length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-[12px]">
+          <span className="font-semibold" style={{ color: "var(--ink-500)" }}>Saved views:</span>
+          {(savedViewsQuery.data ?? []).map((v) => (
+            <span
+              key={v.id}
+              className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1"
+              style={{ borderColor: "var(--border)", background: "var(--surface)" }}
+            >
+              <button
+                type="button"
+                className="font-semibold hover:underline"
+                onClick={() => {
+                  const q = v.query ?? {};
+                  if (q["period"]) setPeriod(String(q["period"]));
+                  if (q["moduleFilter"] !== undefined) setModuleFilter(String(q["moduleFilter"]));
+                  if (q["tab"]) setTab(String(q["tab"]) as AnalyticsTab);
+                }}
+              >
+                {v.name}
+              </button>
+              <button
+                type="button"
+                aria-label={`Delete saved view ${v.name}`}
+                onClick={() => deleteViewMut.mutate(v.id)}
+                className="text-[11px] hover:opacity-75"
+                style={{ color: "var(--danger)" }}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <SidePanel
+        open={saveViewOpen}
+        onClose={() => setSaveViewOpen(false)}
+        eyebrow="Analytics View"
+        title="Save Analytics Configuration"
+        subtitle="Persist period, fund filter, and active tab as a quick preset."
+        size="sm"
+        dirty={Boolean(viewName)}
+        footer={
+          <>
+            <button type="button" onClick={() => setSaveViewOpen(false)} className="zk-btn zk-btn-secondary">Cancel</button>
+            <button
+              type="button"
+              disabled={!viewName.trim() || saveViewMut.isPending}
+              onClick={() => saveViewMut.mutate()}
+              className="zk-btn zk-btn-primary"
+            >
+              Save View
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-[12.5px]">
+          <label className="grid gap-1 font-medium">
+            Preset Name
+            <input value={viewName} onChange={(e) => setViewName(e.target.value)} placeholder="Q4 Chit Performance" className="zk-input" />
+          </label>
+          <label className="inline-flex items-center gap-2">
+            <input type="checkbox" checked={viewShared} onChange={(e) => setViewShared(e.target.checked)} className="size-4 accent-[var(--brand-700)]" />
+            Share preset with other admins
+          </label>
+        </div>
+      </SidePanel>
 
       <LiveState error={query.error} scope="analytics" demo={!isSupabaseConfigured} onRetry={() => void query.refetch()}>
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Analytics sections">
@@ -285,16 +397,46 @@ export function AnalyticsPage() {
  * ==========================================================================*/
 
 export function ReportsPage() {
+  const queryClient = useQueryClient();
   const [selectedCode, setSelectedCode] = useState("trial_balance");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [rangeError, setRangeError] = useState<string | null>(null);
   const [reportData, setReportData] = useState<ReportResult | null>(null);
+  const [saveDefOpen, setSaveDefOpen] = useState(false);
+  const [defName, setDefName] = useState("");
 
   const catalogQuery = useQuery({
     queryKey: ["reports", "catalog"],
     enabled: isSupabaseConfigured,
     queryFn: financeRepo.reportsCatalog,
+  });
+
+  const savedDefsQuery = useQuery({
+    queryKey: ["saved-views", "reports"],
+    enabled: isSupabaseConfigured,
+    queryFn: () => financeRepo.savedViewsList("reports"),
+  });
+
+  const saveDefMut = useMutation({
+    mutationFn: () =>
+      financeRepo.savedViewSave("reports", defName, { code: selectedCode, fromDate, toDate }, true),
+    onSuccess: () => {
+      toast.success("Report definition saved.");
+      setSaveDefOpen(false);
+      setDefName("");
+      void queryClient.invalidateQueries({ queryKey: ["saved-views", "reports"] });
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const deleteDefMut = useMutation({
+    mutationFn: (id: string) => financeRepo.savedViewDelete(id),
+    onSuccess: () => {
+      toast.success("Report definition removed.");
+      void queryClient.invalidateQueries({ queryKey: ["saved-views", "reports"] });
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
   });
 
   const runsQuery = useQuery({
@@ -387,6 +529,14 @@ export function ReportsPage() {
             </button>
             <button
               type="button"
+              onClick={() => setSaveDefOpen(true)}
+              disabled={!isSupabaseConfigured}
+              className="zk-btn zk-btn-secondary zk-btn-sm"
+            >
+              <Bookmark size={14} /> Save Definition
+            </button>
+            <button
+              type="button"
               onClick={exportReportCsv}
               disabled={!reportData || reportData.rows.length === 0}
               className="zk-btn zk-btn-secondary zk-btn-sm"
@@ -399,6 +549,71 @@ export function ReportsPage() {
           </>
         }
       />
+
+      {(savedDefsQuery.data ?? []).length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-[12px]">
+          <span className="font-semibold" style={{ color: "var(--ink-500)" }}>Saved report definitions:</span>
+          {(savedDefsQuery.data ?? []).map((d) => (
+            <span
+              key={d.id}
+              className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1"
+              style={{ borderColor: "var(--border)", background: "var(--surface)" }}
+            >
+              <button
+                type="button"
+                className="font-semibold hover:underline"
+                onClick={() => {
+                  const q = d.query ?? {};
+                  const code = String(q["code"] ?? "trial_balance");
+                  setSelectedCode(code);
+                  if (q["fromDate"]) setFromDate(String(q["fromDate"]));
+                  if (q["toDate"]) setToDate(String(q["toDate"]));
+                  triggerRun(code);
+                }}
+              >
+                {d.name}
+              </button>
+              <button
+                type="button"
+                aria-label={`Delete report definition ${d.name}`}
+                onClick={() => deleteDefMut.mutate(d.id)}
+                className="text-[11px]"
+                style={{ color: "var(--danger)" }}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <SidePanel
+        open={saveDefOpen}
+        onClose={() => setSaveDefOpen(false)}
+        eyebrow="Saved Report Definition"
+        title="Save Report Filter Definition"
+        subtitle="Saves the selected ledger report and date window without copying source ledger records."
+        size="sm"
+        dirty={Boolean(defName)}
+        footer={
+          <>
+            <button type="button" onClick={() => setSaveDefOpen(false)} className="zk-btn zk-btn-secondary">Cancel</button>
+            <button
+              type="button"
+              disabled={!defName.trim() || saveDefMut.isPending}
+              onClick={() => saveDefMut.mutate()}
+              className="zk-btn zk-btn-primary"
+            >
+              Save Definition
+            </button>
+          </>
+        }
+      >
+        <label className="grid gap-1 text-[12.5px] font-medium">
+          Definition Name
+          <input value={defName} onChange={(e) => setDefName(e.target.value)} placeholder="Monthly Trial Balance" className="zk-input" />
+        </label>
+      </SidePanel>
 
       <LiveState error={catalogQuery.error} scope="reports" demo={!isSupabaseConfigured}>
         <div className="grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
@@ -572,6 +787,7 @@ export function ReportsPage() {
 
 export function AuditLogPage() {
   const [search, setSearch] = useState("");
+  const [actionFilter, setActionFilter] = useState("");
   const [entityType, setEntityType] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -579,11 +795,12 @@ export function AuditLogPage() {
   const [selected, setSelected] = useState<AuditRow | null>(null);
 
   const query = useQuery({
-    queryKey: ["audit", search, entityType, fromDate, toDate, page],
+    queryKey: ["audit", search, actionFilter, entityType, fromDate, toDate, page],
     enabled: isSupabaseConfigured,
     queryFn: () =>
       financeRepo.auditLogs({
         search,
+        action: actionFilter,
         entityType,
         from: fromDate,
         to: toDate,
@@ -634,7 +851,7 @@ export function AuditLogPage() {
 
       <LiveState error={query.error} scope="audit log" demo={!isSupabaseConfigured} onRetry={() => void query.refetch()}>
         <div className="zk-card flex flex-wrap items-center gap-3 p-4">
-          <div className="relative min-w-[220px] flex-1">
+          <div className="relative min-w-[200px] flex-1">
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--ink-400)" }} />
             <input
               value={search}
@@ -642,10 +859,21 @@ export function AuditLogPage() {
                 setPage(0);
                 setSearch(e.target.value);
               }}
-              placeholder="Search action, actor, or entity..."
+              placeholder="Search actor, email, or entity..."
               className="zk-input pl-9"
             />
           </div>
+          <input
+            value={actionFilter}
+            onChange={(e) => {
+              setPage(0);
+              setActionFilter(e.target.value);
+            }}
+            placeholder="Filter action (e.g. chit.redraw)"
+            className="zk-input"
+            style={{ width: 190 }}
+            aria-label="Action filter"
+          />
           <select
             value={entityType}
             onChange={(e) => {
@@ -736,38 +964,36 @@ export function AuditLogPage() {
           </div>
         </section>
 
-        {selected ? (
-          <div className="fixed inset-0 z-[70] flex justify-end backdrop-blur-sm" style={{ background: "var(--overlay)" }} onMouseDown={() => setSelected(null)}>
-            <aside onMouseDown={(e) => e.stopPropagation()} className="zk-scroll h-full w-full max-w-lg overflow-y-auto p-6" style={{ background: "var(--surface)", borderLeft: "1px solid var(--border)" }}>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="zk-overline" style={{ color: "var(--brand-700)" }}>{selected.action}</p>
-                  <h2 className="mt-1 text-[18px] font-semibold" style={{ color: "var(--ink-900)" }}>Audit Diff</h2>
-                  <p className="text-[12px]" style={{ color: "var(--ink-500)" }}>
-                    {selected.actor_name} · {formatDateTimeIN(selected.created_at)}
-                  </p>
-                </div>
-                <button type="button" onClick={() => setSelected(null)} className="zk-icon-btn border-0 bg-transparent" aria-label="Close">
-                  <X size={17} />
-                </button>
+        <SidePanel
+          open={Boolean(selected)}
+          onClose={() => setSelected(null)}
+          eyebrow={selected?.action}
+          title="Audit Diff"
+          subtitle={selected ? `${selected.actor_name} · ${formatDateTimeIN(selected.created_at)}` : undefined}
+          size="md"
+          footer={
+            <button type="button" onClick={() => setSelected(null)} className="zk-btn zk-btn-secondary">
+              Close
+            </button>
+          }
+        >
+          {selected ? (
+            <div className="space-y-4">
+              <div>
+                <p className="zk-overline mb-1.5" style={{ color: "var(--ink-500)" }}>Before</p>
+                <pre className="zk-scroll overflow-x-auto rounded-[10px] p-3 text-[11.5px]" style={{ background: "var(--surface-muted)", color: "var(--ink-900)" }}>
+                  {selected.before ? JSON.stringify(selected.before, null, 2) : "null"}
+                </pre>
               </div>
-              <div className="mt-5 space-y-4">
-                <div>
-                  <p className="zk-overline mb-1.5" style={{ color: "var(--ink-500)" }}>Before</p>
-                  <pre className="zk-scroll overflow-x-auto rounded-[10px] p-3 text-[11.5px]" style={{ background: "var(--surface-muted)", color: "var(--ink-900)" }}>
-                    {selected.before ? JSON.stringify(selected.before, null, 2) : "null"}
-                  </pre>
-                </div>
-                <div>
-                  <p className="zk-overline mb-1.5" style={{ color: "var(--ink-500)" }}>After</p>
-                  <pre className="zk-scroll overflow-x-auto rounded-[10px] p-3 text-[11.5px]" style={{ background: "var(--surface-muted)", color: "var(--ink-900)" }}>
-                    {selected.after ? JSON.stringify(selected.after, null, 2) : "null"}
-                  </pre>
-                </div>
+              <div>
+                <p className="zk-overline mb-1.5" style={{ color: "var(--ink-500)" }}>After</p>
+                <pre className="zk-scroll overflow-x-auto rounded-[10px] p-3 text-[11.5px]" style={{ background: "var(--surface-muted)", color: "var(--ink-900)" }}>
+                  {selected.after ? JSON.stringify(selected.after, null, 2) : "null"}
+                </pre>
               </div>
-            </aside>
-          </div>
-        ) : null}
+            </div>
+          ) : null}
+        </SidePanel>
       </LiveState>
     </div>
   );
@@ -781,10 +1007,21 @@ export function NotificationsPage({ allowBroadcast = false }: { allowBroadcast?:
   const queryClient = useQueryClient();
   const { userContext } = useSupabaseSession();
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [notifTab, setNotifTab] = useState<"inbox" | "campaigns">("inbox");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [kind, setKind] = useState<"info" | "warning" | "success" | "error">("info");
   const [audience, setAudience] = useState<"all_members" | "staff">("all_members");
+
+  // Campaign Draft / Schedule SidePanel
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [editCampaignId, setEditCampaignId] = useState<string | null>(null);
+  const [campTitle, setCampTitle] = useState("");
+  const [campBody, setCampBody] = useState("");
+  const [campKind, setCampKind] = useState<"info" | "warning" | "success" | "error">("info");
+  const [campScope, setCampScope] = useState<"all_active" | "chit_overdue">("all_active");
+  const [campSchedule, setCampSchedule] = useState("");
+  const [selectedCampIds, setSelectedCampIds] = useState<string[]>([]);
 
   const canBroadcast =
     allowBroadcast ||
@@ -795,6 +1032,12 @@ export function NotificationsPage({ allowBroadcast = false }: { allowBroadcast?:
     queryKey: ["notifications", "inbox", unreadOnly],
     enabled: isSupabaseConfigured,
     queryFn: () => financeRepo.notificationsInbox({ unreadOnly }),
+  });
+
+  const campaignsQuery = useQuery({
+    queryKey: ["notifications", "campaigns"],
+    enabled: isSupabaseConfigured && canBroadcast,
+    queryFn: financeRepo.notificationCampaignList,
   });
 
   const templatesQuery = useQuery({
@@ -835,6 +1078,48 @@ export function NotificationsPage({ allowBroadcast = false }: { allowBroadcast?:
     onError: (err) => toast.error(toFinanceError(err).message),
   });
 
+  const saveCampaignMut = useMutation({
+    mutationFn: () =>
+      financeRepo.notificationCampaignUpsert({
+        id: editCampaignId,
+        title: campTitle,
+        body: campBody,
+        kind: campKind,
+        audienceScope: campScope,
+        scheduledFor: campSchedule ? new Date(`${campSchedule}:00+05:30`).toISOString() : null,
+      }),
+    onSuccess: () => {
+      toast.success(campSchedule ? "Campaign scheduled." : "Draft saved.");
+      setComposeOpen(false);
+      setEditCampaignId(null);
+      setCampTitle("");
+      setCampBody("");
+      setCampSchedule("");
+      void queryClient.invalidateQueries({ queryKey: ["notifications", "campaigns"] });
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const dispatchCampaignMut = useMutation({
+    mutationFn: (id: string) => financeRepo.notificationCampaignDispatch(id),
+    onSuccess: (sent) => {
+      toast.success(`Dispatched to ${sent} member(s).`);
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const campActionMut = useMutation({
+    mutationFn: ({ ids, op }: { ids: string[]; op: "delete_draft" | "cancel_scheduled" }) =>
+      financeRepo.notificationCampaignAction(ids, op, "Bulk notification cleanup"),
+    onSuccess: (cnt) => {
+      toast.success(`Updated ${cnt} campaign(s).`);
+      setSelectedCampIds([]);
+      void queryClient.invalidateQueries({ queryKey: ["notifications", "campaigns"] });
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
   const handleTogglePush = async () => {
     try {
       const currentlyEnabled = pushStatusQuery.data?.enabled && (pushStatusQuery.data?.devices ?? 0) > 0;
@@ -862,13 +1147,14 @@ export function NotificationsPage({ allowBroadcast = false }: { allowBroadcast?:
 
   const rows = inboxQuery.data ?? [];
   const unreadCount = rows[0]?.unread_count ?? 0;
+  const campaigns = campaignsQuery.data ?? [];
 
   return (
     <div className="space-y-5">
       <PageHeader
         eyebrow="Communications"
         title="Notifications"
-        subtitle="Real-time alerts, payment reminders, and announcements."
+        subtitle="Real-time alerts, payment reminders, drafts, scheduled broadcasts, and delivery history."
         badge={
           unreadCount > 0 ? (
             <span className="zk-pill zk-pill-warning">{unreadCount} unread</span>
@@ -878,6 +1164,35 @@ export function NotificationsPage({ allowBroadcast = false }: { allowBroadcast?:
         }
         actions={
           <>
+            {canBroadcast && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditCampaignId(null);
+                  setCampTitle("");
+                  setCampBody("");
+                  setCampSchedule("");
+                  setComposeOpen(true);
+                }}
+                className="zk-btn zk-btn-secondary zk-btn-sm"
+              >
+                <Plus size={14} /> Compose Draft / Schedule
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={rows.length === 0}
+              onClick={() =>
+                downloadCsv(
+                  `zytuna-notifications-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ["Timestamp", "Title", "Kind", "Member", "Read At"],
+                  rows.map((r) => [r.created_at, r.title, r.kind, r.member_name ?? "Self", r.read_at ?? "Unread"]),
+                )
+              }
+              className="zk-btn zk-btn-secondary zk-btn-sm"
+            >
+              <Download size={14} /> Export CSV
+            </button>
             {pushSupported() && isSupabaseConfigured ? (
               <button type="button" onClick={() => void handleTogglePush()} className="zk-btn zk-btn-secondary zk-btn-sm">
                 <BellRing size={14} />
@@ -898,6 +1213,144 @@ export function NotificationsPage({ allowBroadcast = false }: { allowBroadcast?:
         }
       />
 
+      {canBroadcast && (
+        <div className="flex flex-wrap gap-1.5" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={notifTab === "inbox"}
+            onClick={() => setNotifTab("inbox")}
+            className={notifTab === "inbox" ? "zk-btn zk-btn-primary zk-btn-sm" : "zk-btn zk-btn-secondary zk-btn-sm"}
+          >
+            Inbox &amp; Broadcast
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={notifTab === "campaigns"}
+            onClick={() => setNotifTab("campaigns")}
+            className={notifTab === "campaigns" ? "zk-btn zk-btn-primary zk-btn-sm" : "zk-btn zk-btn-secondary zk-btn-sm"}
+          >
+            Drafts &amp; Scheduled ({campaigns.length})
+          </button>
+        </div>
+      )}
+
+      {notifTab === "campaigns" && canBroadcast ? (
+        <div className="space-y-3">
+          {selectedCampIds.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] px-4 py-2.5" style={{ background: "var(--brand-900)", color: "white" }}>
+              <span className="text-[12.5px] font-semibold">{selectedCampIds.length} campaign(s) selected</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => campActionMut.mutate({ ids: selectedCampIds, op: "cancel_scheduled" })}
+                  className="zk-btn zk-btn-secondary zk-btn-sm"
+                >
+                  Cancel Scheduled
+                </button>
+                <button
+                  type="button"
+                  onClick={() => campActionMut.mutate({ ids: selectedCampIds, op: "delete_draft" })}
+                  className="zk-btn zk-btn-destructive zk-btn-sm"
+                >
+                  <Trash2 size={12} /> Delete Drafts
+                </button>
+              </div>
+            </div>
+          )}
+
+          <section className="zk-card overflow-hidden p-0">
+            <div className="zk-scroll overflow-x-auto">
+              <table className="zk-table min-w-[740px]">
+                <thead>
+                  <tr>
+                    <th className="w-10">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all campaigns"
+                        checked={campaigns.length > 0 && selectedCampIds.length === campaigns.length}
+                        onChange={(e) => setSelectedCampIds(e.target.checked ? campaigns.map((c) => c.id) : [])}
+                        className="size-4 accent-[var(--brand-700)]"
+                      />
+                    </th>
+                    <th>Title</th>
+                    <th>Audience</th>
+                    <th>Scheduled For</th>
+                    <th>Status</th>
+                    <th className="text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {campaigns.length === 0 ? (
+                    <tr><td colSpan={6} className="py-8 text-center text-[13px]" style={{ color: "var(--ink-500)" }}>No notification drafts or scheduled broadcasts yet.</td></tr>
+                  ) : (
+                    campaigns.map((c) => {
+                      const checked = selectedCampIds.includes(c.id);
+                      return (
+                        <tr key={c.id}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setSelectedCampIds((prev) => checked ? prev.filter((x) => x !== c.id) : [...prev, c.id])
+                              }
+                              className="size-4 accent-[var(--brand-700)]"
+                            />
+                          </td>
+                          <td>
+                            <p className="font-semibold">{c.title}</p>
+                            <p className="truncate max-w-[260px] text-[11.5px]" style={{ color: "var(--ink-500)" }}>{c.body}</p>
+                          </td>
+                          <td className="text-[12px]">{c.audience_scope}</td>
+                          <td className="text-[12px]">{c.scheduled_for ? formatDateTimeIN(c.scheduled_for) : "Draft"}</td>
+                          <td>
+                            <StatusPill status={c.status === "dispatched" ? "completed" : c.status === "cancelled" ? "rejected" : "pending"} label={c.status} />
+                          </td>
+                          <td className="text-right">
+                            {(c.status === "draft" || c.status === "scheduled") ? (
+                              <div className="inline-flex gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditCampaignId(c.id);
+                                    setCampTitle(c.title);
+                                    setCampBody(c.body);
+                                    setCampKind(c.kind);
+                                    setCampScope(c.audience_scope === "chit_overdue" ? "chit_overdue" : "all_active");
+                                    setCampSchedule("");
+                                    setComposeOpen(true);
+                                  }}
+                                  className="zk-btn zk-btn-secondary zk-btn-sm"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={dispatchCampaignMut.isPending}
+                                  onClick={() => dispatchCampaignMut.mutate(c.id)}
+                                  className="zk-btn zk-btn-primary zk-btn-sm"
+                                >
+                                  <Send size={12} /> Dispatch Now
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>
+                                {c.status === "dispatched" ? `${c.sent_count} sent (immutable)` : "Cancelled"}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      ) : (
       <LiveState error={inboxQuery.error} scope="notifications" demo={!isSupabaseConfigured} onRetry={() => void inboxQuery.refetch()}>
         <div className={canBroadcast ? "grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,1fr)]" : "space-y-4"}>
           <section className="zk-card space-y-3">
@@ -1037,39 +1490,98 @@ export function NotificationsPage({ allowBroadcast = false }: { allowBroadcast?:
           ) : null}
         </div>
       </LiveState>
+      )}
+
+      <SidePanel
+        open={composeOpen}
+        onClose={() => setComposeOpen(false)}
+        eyebrow="Notification Campaign"
+        title={editCampaignId ? "Edit Draft / Scheduled Campaign" : "Compose Draft or Schedule Notification"}
+        subtitle="Preview notification text and optionally schedule future dispatch (IST)."
+        size="sm"
+        dirty={Boolean(campTitle || campBody)}
+        footer={
+          <>
+            <button type="button" onClick={() => setComposeOpen(false)} className="zk-btn zk-btn-secondary">Cancel</button>
+            <button
+              type="button"
+              disabled={!campTitle.trim() || !campBody.trim() || saveCampaignMut.isPending}
+              onClick={() => saveCampaignMut.mutate()}
+              className="zk-btn zk-btn-primary"
+            >
+              <CalendarClock size={14} /> {campSchedule ? "Save Scheduled" : "Save Draft"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-[12.5px]">
+          <label className="grid gap-1 font-medium">
+            Title
+            <input value={campTitle} onChange={(e) => setCampTitle(e.target.value)} placeholder="Cycle Draw Tomorrow 6 PM IST" className="zk-input" />
+          </label>
+          <label className="grid gap-1 font-medium">
+            Audience Scope
+            <select value={campScope} onChange={(e) => setCampScope(e.target.value as "all_active" | "chit_overdue")} className="zk-select">
+              <option value="all_active">All Active Members</option>
+              <option value="chit_overdue">Chit Overdue Members Only</option>
+            </select>
+          </label>
+          <label className="grid gap-1 font-medium">
+            Kind
+            <select value={campKind} onChange={(e) => setCampKind(e.target.value as "info" | "warning" | "success" | "error")} className="zk-select">
+              <option value="info">Info</option>
+              <option value="warning">Warning / Reminder</option>
+              <option value="success">Success</option>
+              <option value="error">Alert</option>
+            </select>
+          </label>
+          <label className="grid gap-1 font-medium">
+            Message Body
+            <textarea rows={3} value={campBody} onChange={(e) => setCampBody(e.target.value)} className="zk-textarea" />
+          </label>
+          <label className="grid gap-1 font-medium">
+            Schedule Date/Time (IST, leave blank for Draft)
+            <input type="datetime-local" value={campSchedule} onChange={(e) => setCampSchedule(e.target.value)} className="zk-input" />
+          </label>
+        </div>
+      </SidePanel>
     </div>
   );
 }
 
 /* ============================================================================
- * 5. SETTINGS PAGE
+ * 5. SETTINGS PAGE (9 TABS + VERSIONING + APPROVED DEFAULT RESET)
  * ==========================================================================*/
 
-const SETTING_GROUPS: { title: string; keys: string[] }[] = [
-  {
-    title: "Organisation & Membership",
-    keys: ["org_name", "timezone", "auto_approve_members"],
-  },
-  {
-    title: "Approvals & Ledger Controls",
-    keys: ["four_eyes_threshold_paise", "void_window_days", "lock_period_days", "duplicate_utr"],
-  },
-  {
-    title: "Chit & Emergency Fund Rules",
-    keys: [
-      "chit_commission_bp",
-      "late_fee_paise",
-      "emergency_min_months",
-      "emergency_max_multiplier_bp",
-      "emergency_liquidity_floor_bp",
-      "emergency_interest_bp",
-    ],
-  },
+type SettingsTabKey =
+  | "general"
+  | "membership"
+  | "finance"
+  | "chit"
+  | "payment"
+  | "approval"
+  | "receipt"
+  | "notifications"
+  | "security";
+
+const SETTING_TABS: { key: SettingsTabKey; label: string; keys: string[] }[] = [
+  { key: "general", label: "General", keys: ["org_name", "club_name", "timezone", "club_timezone"] },
+  { key: "membership", label: "Membership", keys: ["auto_approve_members", "membership_auto_approve"] },
+  { key: "finance", label: "Finance", keys: ["void_window_days", "lock_period_days", "emergency_min_months", "emergency_max_multiplier_bp", "emergency_liquidity_floor_bp", "emergency_interest_bp"] },
+  { key: "chit", label: "Chit", keys: ["chit_commission_bp", "late_fee_paise", "chit_default_due_day", "chit_default_grace_days", "chit_max_redraws_default"] },
+  { key: "payment", label: "Payment", keys: ["duplicate_utr", "payment_require_utr"] },
+  { key: "approval", label: "Approval", keys: ["four_eyes_threshold_paise", "dual_control_threshold_paise"] },
+  { key: "receipt", label: "Receipt", keys: ["receipt_required_above_paise", "receipt_prefix"] },
+  { key: "notifications", label: "Notifications", keys: ["notif_d3_enabled"] },
+  { key: "security", label: "Security", keys: ["session_idle_timeout_mins"] },
 ];
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<SettingsTabKey>("general");
   const [draft, setDraft] = useState<Record<string, string>>({});
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetReason, setResetReason] = useState("");
 
   const query = useQuery({
     queryKey: ["settings"],
@@ -1098,7 +1610,18 @@ export function SettingsPage() {
       return financeRepo.settingsUpdate(updates);
     },
     onSuccess: (count) => {
-      toast.success(`Saved ${count} setting${count === 1 ? "" : "s"} (audited).`);
+      toast.success(`Saved ${count} setting${count === 1 ? "" : "s"} atomically (audited).`);
+      void queryClient.invalidateQueries({ queryKey: ["settings"] });
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const resetMutation = useMutation({
+    mutationFn: () => financeRepo.settingsResetDefaults(activeTab, resetReason),
+    onSuccess: (count) => {
+      toast.success(`Reset ${count} ${activeTab} setting(s) to approved defaults.`);
+      setResetOpen(false);
+      setResetReason("");
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
     },
     onError: (err) => toast.error(toFinanceError(err).message),
@@ -1110,15 +1633,26 @@ export function SettingsPage() {
     return map;
   }, [query.data]);
 
-  const groupedKeys = new Set(SETTING_GROUPS.flatMap((g) => g.keys));
-  const extraRows = (query.data ?? []).filter((r) => !groupedKeys.has(r.key));
+  const currentTabConfig = SETTING_TABS.find((t) => t.key === activeTab) ?? SETTING_TABS[0]!;
+  const allMappedKeys = new Set(SETTING_TABS.flatMap((t) => t.keys));
+  const tabRows = useMemo(() => {
+    const rows = (query.data ?? []).filter(
+      (r) =>
+        r.category === activeTab ||
+        currentTabConfig.keys.includes(r.key) ||
+        (activeTab === "general" && !allMappedKeys.has(r.key) && !r.category),
+    );
+    const dedup = new Map<string, SettingRow>();
+    for (const r of rows) dedup.set(r.key, r);
+    return Array.from(dedup.values());
+  }, [query.data, activeTab, currentTabConfig.keys]);
 
   return (
     <div className="space-y-5 pb-16">
       <PageHeader
         eyebrow="System"
         title="Platform settings"
-        subtitle="Versioned and audited configuration for approvals, membership, chit rules, and emergency liquidity."
+        subtitle="Categorized, versioned, and audited configuration. Changes apply prospectively and never alter historical ledger rows."
         badge={
           <span className="zk-pill zk-pill-success">
             <span className="size-1.5 rounded-full" style={{ background: "currentColor" }} />
@@ -1126,93 +1660,139 @@ export function SettingsPage() {
           </span>
         }
         actions={
-          <button
-            type="button"
-            disabled={dirtyKeys.length === 0 || saveMutation.isPending}
-            onClick={() => saveMutation.mutate()}
-            className="zk-btn zk-btn-primary zk-btn-sm"
-          >
-            {saveMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-            Save changes {dirtyKeys.length > 0 ? `(${dirtyKeys.length})` : ""}
-          </button>
+          <>
+            <button
+              type="button"
+              disabled={!isSupabaseConfigured}
+              onClick={() => setResetOpen(true)}
+              className="zk-btn zk-btn-secondary zk-btn-sm"
+            >
+              <RotateCcw size={14} /> Reset Tab to Defaults
+            </button>
+            <button
+              type="button"
+              disabled={dirtyKeys.length === 0 || saveMutation.isPending}
+              onClick={() => saveMutation.mutate()}
+              className="zk-btn zk-btn-primary zk-btn-sm"
+            >
+              {saveMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+              Save changes {dirtyKeys.length > 0 ? `(${dirtyKeys.length})` : ""}
+            </button>
+          </>
         }
       />
 
-      <LiveState error={query.error} scope="settings" demo={!isSupabaseConfigured} onRetry={() => void query.refetch()}>
-        <div className="space-y-4">
-          {SETTING_GROUPS.map((group) => (
-            <section key={group.title} className="zk-card space-y-3">
-              <div className="flex items-center gap-2 pb-2" style={{ borderBottom: "1px solid var(--divider)" }}>
-                <SettingsIcon size={16} style={{ color: "var(--brand-700)" }} />
-                <h2 className="m-0 text-[16px] font-semibold" style={{ color: "var(--ink-900)" }}>{group.title}</h2>
-              </div>
-              <div className="grid gap-4 md:grid-cols-2">
-                {group.keys.map((key) => {
-                  const row = rowsByKey.get(key);
-                  if (!row) return null;
-                  return (
-                    <label key={key} className="grid gap-1 text-[12.5px]" style={{ color: "var(--ink-700)" }}>
-                      <span className="font-semibold" style={{ color: "var(--ink-900)" }}>{key}</span>
-                      {row.description ? (
-                        <span className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>{row.description}</span>
-                      ) : null}
-                      {key === "auto_approve_members" ? (
-                        <select
-                          value={draft[key] ?? row.value}
-                          onChange={(e) => setDraft((prev) => ({ ...prev, [key]: e.target.value }))}
-                          className="zk-select"
-                        >
-                          <option value="false">false (Require admin approval)</option>
-                          <option value="true">true (Auto-approve on signup)</option>
-                        </select>
-                      ) : key === "duplicate_utr" ? (
-                        <select
-                          value={draft[key] ?? row.value}
-                          onChange={(e) => setDraft((prev) => ({ ...prev, [key]: e.target.value }))}
-                          className="zk-select"
-                        >
-                          <option value="block">block (Reject duplicate UTR)</option>
-                          <option value="warn">warn (Allow with warning)</option>
-                        </select>
-                      ) : (
-                        <input
-                          value={draft[key] ?? row.value}
-                          onChange={(e) => setDraft((prev) => ({ ...prev, [key]: e.target.value }))}
-                          className="zk-input font-mono"
-                        />
-                      )}
-                    </label>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Settings categories">
+        {SETTING_TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === t.key}
+            onClick={() => setActiveTab(t.key)}
+            className={activeTab === t.key ? "zk-btn zk-btn-primary zk-btn-sm" : "zk-btn zk-btn-secondary zk-btn-sm"}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
-          {extraRows.length > 0 ? (
-            <section className="zk-card space-y-3">
-              <div className="flex items-center gap-2 pb-2" style={{ borderBottom: "1px solid var(--divider)" }}>
-                <Filter size={16} style={{ color: "var(--brand-700)" }} />
-                <h2 className="m-0 text-[16px] font-semibold" style={{ color: "var(--ink-900)" }}>Other Settings</h2>
-              </div>
-              <div className="grid gap-4 md:grid-cols-2">
-                {extraRows.map((row) => (
-                  <label key={row.key} className="grid gap-1 text-[12.5px]" style={{ color: "var(--ink-700)" }}>
+      <LiveState error={query.error} scope="settings" demo={!isSupabaseConfigured} onRetry={() => void query.refetch()}>
+        <section className="zk-card space-y-4">
+          <div className="flex items-center justify-between gap-2 pb-2" style={{ borderBottom: "1px solid var(--divider)" }}>
+            <div className="flex items-center gap-2">
+              <SettingsIcon size={16} style={{ color: "var(--brand-700)" }} />
+              <h2 className="m-0 text-[16px] font-semibold" style={{ color: "var(--ink-900)" }}>
+                {currentTabConfig.label} Settings
+              </h2>
+            </div>
+            <span className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>
+              No secrets stored or displayed here
+            </span>
+          </div>
+
+          {tabRows.length === 0 ? (
+            <EmptyState title="No settings in this section" message="All active settings for this category will appear once seeded." />
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {tabRows.map((row) => (
+                <label key={row.key} className="grid gap-1 text-[12.5px]" style={{ color: "var(--ink-700)" }}>
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold" style={{ color: "var(--ink-900)" }}>{row.key}</span>
-                    {row.description ? (
-                      <span className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>{row.description}</span>
-                    ) : null}
+                    {row.updated_at && (
+                      <span className="text-[10.5px]" style={{ color: "var(--ink-400)" }}>
+                        Updated {formatDateTimeIN(row.updated_at)}
+                      </span>
+                    )}
+                  </div>
+                  {row.description ? (
+                    <span className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>{row.description}</span>
+                  ) : null}
+                  {row.key === "auto_approve_members" || row.key === "membership_auto_approve" ? (
+                    <select
+                      value={draft[row.key] ?? row.value}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, [row.key]: e.target.value }))}
+                      className="zk-select"
+                    >
+                      <option value="false">false (Require admin approval)</option>
+                      <option value="true">true (Auto-approve on signup)</option>
+                    </select>
+                  ) : row.key === "duplicate_utr" ? (
+                    <select
+                      value={draft[row.key] ?? row.value}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, [row.key]: e.target.value }))}
+                      className="zk-select"
+                    >
+                      <option value="block">block (Reject duplicate UTR)</option>
+                      <option value="warn">warn (Allow with warning)</option>
+                    </select>
+                  ) : (
                     <input
                       value={draft[row.key] ?? row.value}
                       onChange={(e) => setDraft((prev) => ({ ...prev, [row.key]: e.target.value }))}
                       className="zk-input font-mono"
                     />
-                  </label>
-                ))}
-              </div>
-            </section>
-          ) : null}
-        </div>
+                  )}
+                </label>
+              ))}
+            </div>
+          )}
+        </section>
       </LiveState>
+
+      <SidePanel
+        open={resetOpen}
+        onClose={() => {
+          setResetOpen(false);
+          setResetReason("");
+        }}
+        eyebrow="Settings Reset"
+        title={`Reset ${currentTabConfig.label} Settings to Approved Defaults`}
+        subtitle="Only fields in this category with defined approved defaults are affected; historical financial entries remain untouched."
+        size="sm"
+        dirty={Boolean(resetReason)}
+        footer={
+          <>
+            <button type="button" onClick={() => setResetOpen(false)} className="zk-btn zk-btn-secondary">Cancel</button>
+            <button
+              type="button"
+              disabled={resetReason.trim().length < 3 || resetMutation.isPending}
+              onClick={() => resetMutation.mutate()}
+              className="zk-btn zk-btn-destructive"
+            >
+              {resetMutation.isPending ? "Resetting..." : "Confirm Reset"}
+            </button>
+          </>
+        }
+      >
+        <ConfirmActionBanner
+          title={`Reset ${currentTabConfig.label} category defaults?`}
+          description="Previous settings are preserved in the immutable audit log."
+          tone="warning"
+          reason={resetReason}
+          onReasonChange={setResetReason}
+        />
+      </SidePanel>
     </div>
   );
 }

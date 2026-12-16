@@ -57,7 +57,32 @@ export type MemberCandidate = {
   total_count: number;
 };
 
-type CreateAccountResult = { user_id: string; email: string };
+export type CreateAccountResult = { user_id: string; email: string };
+
+export type RoleTemplate = {
+  code: string;
+  name: string;
+  description: string | null;
+  permissions: string[];
+  is_system: boolean;
+  is_active: boolean;
+  archived_at: string | null;
+  usage_count: number;
+  updated_at: string;
+};
+
+export type BulkPreflightItem = {
+  id: string;
+  label: string;
+  eligible: boolean;
+  reason: string;
+};
+
+export type BulkExecuteResponse = {
+  batch_id: string;
+  replayed?: boolean;
+  results: { id: string; label?: string; status: "succeeded" | "failed" | "unchanged"; message: string }[];
+};
 
 async function rpc<T>(name: string, params: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await requireSupabase().rpc(name, params);
@@ -131,6 +156,91 @@ export const adminRepo = {
 
   remove: (userId: string, reason?: string) =>
     rpc<boolean>("admin_remove", { p_user_id: userId, p_reason: reason ?? null }),
+
+  updateProfile: (input: {
+    userId: string;
+    fullName?: string;
+    phone?: string;
+    approvalLimitPaise?: number;
+  }) =>
+    rpc<void>("admin_update_profile", {
+      p_user_id: input.userId,
+      p_full_name: input.fullName?.trim() || null,
+      p_phone: input.phone?.trim() ?? null,
+      p_approval_limit_paise: input.approvalLimitPaise ?? null,
+    }),
+
+  resetTempPassword: (userId: string, tempPassword: string, reason: string) =>
+    rpc<void>("admin_reset_temp_password", {
+      p_user_id: userId,
+      p_temp_password: tempPassword,
+      p_reason: reason,
+    }),
+
+  revokeSessions: (userId: string, reason: string) =>
+    rpc<void>("admin_revoke_sessions", { p_user_id: userId, p_reason: reason }),
+
+  applyTemplate: (userId: string, code: string, mode: "merge" | "replace" = "merge") =>
+    rpc<number>("admin_apply_template", { p_user: userId, p_code: code, p_mode: mode }),
+
+  bulkPreflight: (ids: string[], operation: string, patch: Record<string, unknown> = {}) =>
+    rpc<BulkPreflightItem[]>("bulk_admins_preflight", {
+      p_ids: ids,
+      p_operation: operation,
+      p_patch: patch,
+    }),
+
+  bulkExecute: (input: {
+    ids: string[];
+    operation: "suspend" | "reactivate" | "remove" | "apply_template" | "revoke_sessions";
+    patch?: Record<string, unknown>;
+    reason: string;
+    requestId: string;
+  }) =>
+    rpc<BulkExecuteResponse>("bulk_admins_execute", {
+      p_ids: input.ids,
+      p_operation: input.operation,
+      p_patch: input.patch ?? {},
+      p_reason: input.reason,
+      p_request_id: input.requestId,
+    }),
+
+  roleTemplateUpsert: (input: {
+    code: string;
+    name: string;
+    description?: string;
+    permissions: string[];
+    isEdit: boolean;
+  }) =>
+    rpc<string>("role_template_upsert", {
+      p_code: input.code,
+      p_name: input.name,
+      p_description: input.description ?? null,
+      p_permissions: input.permissions,
+      p_is_edit: input.isEdit,
+    }),
+
+  roleTemplateClone: (sourceCode: string, newCode: string, newName: string) =>
+    rpc<string>("role_template_clone", {
+      p_source_code: sourceCode,
+      p_new_code: newCode,
+      p_new_name: newName,
+    }),
+
+  roleTemplateSetArchived: (code: string, archived: boolean, reason: string) =>
+    rpc<void>("role_template_set_archived", {
+      p_code: code,
+      p_archived: archived,
+      p_reason: reason,
+    }),
+
+  roleTemplateBulkArchive: (codes: string[], archived: boolean, reason: string, requestId: string) =>
+    rpc<BulkExecuteResponse>("role_template_bulk_archive", {
+      p_codes: codes,
+      p_archived: archived,
+      p_reason: reason,
+      p_request_id: requestId,
+    }),
 };
 
 /** "wallets.view" → { module: "wallets", action: "view" } */

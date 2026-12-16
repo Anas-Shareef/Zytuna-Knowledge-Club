@@ -22,7 +22,6 @@ import {
   Trash2,
   Upload,
   WalletCards,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -30,7 +29,7 @@ import { FundDonutChart } from "@/components/charts";
 import { LiveState } from "@/components/live-money-pages";
 import { useSupabaseSession } from "@/components/supabase-session-gate";
 import { NotificationsPage } from "@/components/system-pages";
-import { EmptyState, PageHeader, StatCard, StatusPill } from "@/components/ui-kit";
+import { EmptyState, PageHeader, SidePanel, StatCard, StatusPill } from "@/components/ui-kit";
 import { parseDateOrNull } from "@/lib/date";
 import { toFinanceError } from "@/lib/finance-errors";
 import {
@@ -219,56 +218,50 @@ function PayChitDialog({
   });
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-sm" style={{ background: "var(--overlay)" }} onMouseDown={onClose}>
+    <SidePanel
+      open
+      onClose={onClose}
+      eyebrow="Chit Payment"
+      title={`Pay ${due.group_name} · Cycle ${due.cycle_no}`}
+      subtitle={`Amount due: ${formatPaise(due.amount_paise + due.late_fee_paise)}`}
+      size="sm"
+      dirty={Boolean(externalRef.trim() || proofFile)}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="zk-btn zk-btn-secondary">Cancel</button>
+          <button type="submit" form="pay-chit-form" disabled={mutation.isPending} className="zk-btn zk-btn-primary">
+            {mutation.isPending ? <Loader2 size={14} className="animate-spin" /> : null}
+            Submit Payment
+          </button>
+        </>
+      }
+    >
       <form
-        onMouseDown={(e) => e.stopPropagation()}
+        id="pay-chit-form"
         onSubmit={(e) => {
           e.preventDefault();
           mutation.mutate();
         }}
-        className="zk-card w-full max-w-md p-6"
-        style={{ boxShadow: "var(--shadow-lift)" }}
+        className="space-y-3.5"
       >
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h2 className="text-[18px] font-semibold" style={{ color: "var(--ink-900)" }}>
-              Pay {due.group_name} · Cycle {due.cycle_no}
-            </h2>
-            <p className="mt-1 text-[12.5px]" style={{ color: "var(--ink-500)" }}>
-              Amount: <strong>{formatPaise(due.amount_paise + due.late_fee_paise)}</strong>
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="zk-icon-btn border-0 bg-transparent" aria-label="Close"><X size={16} /></button>
-        </div>
-
-        <div className="mt-4 space-y-3">
-          <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
-            Payment Method
-            <select value={method} onChange={(e) => setMethod(e.target.value)} className="zk-select">
-              <option value="upi">UPI</option>
-              <option value="bank">Bank Transfer</option>
-              <option value="cash">Cash</option>
-            </select>
-          </label>
-          <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
-            UTR / Transaction Reference
-            <input required value={externalRef} onChange={(e) => setExternalRef(e.target.value)} placeholder="e.g. 432910928412" className="zk-input" />
-          </label>
-          <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
-            Payment Proof (optional, JPG/PNG/PDF)
-            <input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={(e) => setProofFile(e.target.files?.[0] ?? null)} className="zk-input pt-1.5 text-[12px]" />
-          </label>
-        </div>
-
-        <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="zk-btn zk-btn-secondary">Cancel</button>
-          <button type="submit" disabled={mutation.isPending} className="zk-btn zk-btn-primary">
-            {mutation.isPending ? <Loader2 size={14} className="animate-spin" /> : null}
-            Submit Payment
-          </button>
-        </div>
+        <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
+          Payment Method
+          <select value={method} onChange={(e) => setMethod(e.target.value)} className="zk-select">
+            <option value="upi">UPI</option>
+            <option value="bank">Bank Transfer</option>
+            <option value="cash">Cash</option>
+          </select>
+        </label>
+        <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
+          UTR / Transaction Reference
+          <input required value={externalRef} onChange={(e) => setExternalRef(e.target.value)} placeholder="e.g. 432910928412" className="zk-input" />
+        </label>
+        <label className="grid gap-1 text-[12.5px] font-medium" style={{ color: "var(--ink-700)" }}>
+          Payment Proof (optional, JPG/PNG/PDF)
+          <input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={(e) => setProofFile(e.target.files?.[0] ?? null)} className="zk-input pt-1.5 text-[12px]" />
+        </label>
       </form>
-    </div>
+    </SidePanel>
   );
 }
 

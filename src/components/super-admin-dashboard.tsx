@@ -11,6 +11,7 @@ import {
   Download,
   Receipt,
   RefreshCw,
+  SlidersHorizontal,
   Users,
   WalletCards,
 } from "lucide-react";
@@ -25,7 +26,7 @@ import {
   type TrendPoint,
 } from "@/components/charts";
 import { LiveState } from "@/components/live-money-pages";
-import { EmptyState, PageHeader, StatCard, StatusPill } from "@/components/ui-kit";
+import { EmptyState, PageHeader, SidePanel, StatCard, StatusPill } from "@/components/ui-kit";
 import { financeRepo } from "@/lib/finance-repositories";
 import {
   formatCount,
@@ -89,6 +90,8 @@ function CopyRef({ reference }: { reference: string }) {
 
 export function SuperAdminRedesign({ search = "" }: { search?: string }) {
   const [range, setRange] = useState("30D");
+  const [fundFilter, setFundFilter] = useState("all");
+  const [prefsOpen, setPrefsOpen] = useState(false);
 
   const overviewQuery = useQuery({
     queryKey: ["dashboard", "super-admin", "overview", range],
@@ -238,6 +241,14 @@ export function SuperAdminRedesign({ search = "" }: { search?: string }) {
                 </button>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={() => setPrefsOpen(true)}
+              className="zk-btn zk-btn-secondary zk-btn-sm"
+            >
+              <SlidersHorizontal size={14} aria-hidden="true" />
+              Preferences
+            </button>
             <button type="button" onClick={() => window.print()} className="zk-btn zk-btn-primary zk-btn-sm">
               <Download size={14} aria-hidden="true" />
               Export
@@ -508,6 +519,54 @@ export function SuperAdminRedesign({ search = "" }: { search?: string }) {
           />
         </div>
       </LiveState>
+
+      <SidePanel
+        open={prefsOpen}
+        onClose={() => setPrefsOpen(false)}
+        eyebrow="Super Admin"
+        title="Dashboard Preferences &amp; Quick Navigation"
+        subtitle="Configure default window and fund focus. Computed KPIs are derived from immutable ledger balances."
+        size="sm"
+        footer={
+          <button type="button" onClick={() => setPrefsOpen(false)} className="zk-btn zk-btn-primary">
+            Apply
+          </button>
+        }
+      >
+        <div className="space-y-4 text-[13px]">
+          <label className="grid gap-1 font-medium">
+            Default Reporting Period
+            <select value={range} onChange={(e) => setRange(e.target.value)} className="zk-select">
+              {PERIODS.map((p) => (
+                <option key={p.key} value={p.key}>{p.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 font-medium">
+            Fund Spotlight
+            <select value={fundFilter} onChange={(e) => setFundFilter(e.target.value)} className="zk-select">
+              <option value="all">All Funds Combined</option>
+              <option value="chit">Chit Fund Pool</option>
+              <option value="emergency">Emergency Pool</option>
+              <option value="zythuna">Zytuna Pool</option>
+              <option value="wallet">Wallet Custody</option>
+            </select>
+          </label>
+          <div className="space-y-2 border-t pt-3" style={{ borderColor: "var(--divider)" }}>
+            <p className="text-[11.5px] font-semibold uppercase" style={{ color: "var(--ink-500)" }}>
+              Direct Module Drill-downs
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Link to={"/super-admin/members" as never} className="zk-btn zk-btn-secondary zk-btn-sm justify-start">Members</Link>
+              <Link to={"/super-admin/transactions" as never} className="zk-btn zk-btn-secondary zk-btn-sm justify-start">Transactions</Link>
+              <Link to={"/super-admin/chit" as never} className="zk-btn zk-btn-secondary zk-btn-sm justify-start">Chit Groups</Link>
+              <Link to={"/super-admin/approvals" as never} className="zk-btn zk-btn-secondary zk-btn-sm justify-start">Approvals</Link>
+              <Link to={"/super-admin/reports" as never} className="zk-btn zk-btn-secondary zk-btn-sm justify-start">Reports</Link>
+              <Link to={"/super-admin/audit" as never} className="zk-btn zk-btn-secondary zk-btn-sm justify-start">Audit Log</Link>
+            </div>
+          </div>
+        </div>
+      </SidePanel>
     </div>
   );
 }
