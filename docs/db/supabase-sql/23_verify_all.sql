@@ -119,7 +119,9 @@ SELECT p.proname,
      'saved_view_list',
      'saved_view_upsert',
      'saved_view_delete',
-     'settings_reset_defaults'
+     'settings_reset_defaults',
+     'approve_money_event',
+     'audit_completed_missing_final_legs'
    )
  ORDER BY p.proname;
 -- Expect privilege_check_passed = true for EVERY returned function row.
@@ -153,7 +155,8 @@ BEGIN
        'bulk_expense_action','bulk_wallet_freeze','bulk_approval_reject',
        'notification_campaign_list','notification_campaign_upsert',
        'notification_campaign_dispatch','notification_campaign_action','saved_view_list',
-       'saved_view_upsert','saved_view_delete','settings_reset_defaults'
+       'saved_view_upsert','saved_view_delete','settings_reset_defaults',
+       'approve_money_event','audit_completed_missing_final_legs'
      )
      AND NOT (
        CASE
@@ -169,7 +172,20 @@ BEGIN
   END IF;
 END $$;
 
--- 6. Verify new-chit commission trigger exists & hybrid mode constraint is installed
+-- 6. Verify DEF-10 fix is installed in public.approve_money_event(uuid, text)
+DO $$
+DECLARE v_def text;
+BEGIN
+  v_def := pg_get_functiondef('public.approve_money_event(uuid, text)'::regprocedure);
+  IF v_def ILIKE '%not like%intake%' THEN
+    RAISE EXCEPTION 'DEF-10 check failed: outdated NOT LIKE intake clause still present in approve_money_event';
+  END IF;
+  IF v_def NOT ILIKE '%memo = ''final''%' THEN
+    RAISE EXCEPTION 'DEF-10 check failed: expected exact memo = ''final'' check missing in approve_money_event';
+  END IF;
+END $$;
+
+-- 7. Verify new-chit commission trigger exists & hybrid mode constraint is installed
 SELECT tgname, tgenabled
   FROM pg_trigger
  WHERE tgrelid = 'public.chit_groups'::regclass

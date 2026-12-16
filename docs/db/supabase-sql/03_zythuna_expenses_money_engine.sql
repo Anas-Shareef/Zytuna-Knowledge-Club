@@ -595,7 +595,7 @@ begin
   select count(*) into v_final_legs
   from public.ledger_entries
   where transaction_id = p_transaction_id
-    and (memo is null or memo not like '% intake');
+    and memo = 'final';
 
   select * into v_route from public.category_routing where category_id = v_cat.id;
 

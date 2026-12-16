@@ -254,7 +254,7 @@ BEGIN
   SELECT count(*) INTO v_final_legs
     FROM public.ledger_entries
    WHERE transaction_id = p_transaction_id
-     AND (memo IS NULL OR memo NOT LIKE '% intake');
+     AND memo = 'final';
 
   SELECT * INTO v_route FROM public.category_routing WHERE category_id = v_cat.id;
 
