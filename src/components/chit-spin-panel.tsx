@@ -53,6 +53,18 @@ export function useReducedMotion() {
   return reduced;
 }
 
+export function computeFirstDueDate(startDate: string, dueDay: number): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startDate);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]); // 1-12
+  const day = Number(m[3]);
+  const clampedDue = Math.max(1, Math.min(28, Math.round(dueDay || 24)));
+  const monthOffset = day > clampedDue ? 1 : 0;
+  const target = new Date(Date.UTC(year, month - 1 + monthOffset, clampedDue));
+  return target.toISOString().slice(0, 10);
+}
+
 export function computeWheelTargetAngle(
   segments: { member_id: string }[],
   winnerMemberId: string,
@@ -204,6 +216,9 @@ export function CreateChitGroupDialog({ onClose }: { onClose: () => void }) {
       }
       const instPaise = rupeesToPaise(installment);
       if (instPaise <= 0n) throw new Error("Monthly installment must be positive.");
+      if (firstDrawLocal && firstDrawLocal.slice(0, 10) < startDate) {
+        throw new Error("First scheduled draw time cannot precede group start date.");
+      }
       const scheduledIso = firstDrawLocal ? new Date(`${firstDrawLocal}:00+05:30`).toISOString() : null;
       return financeRepo.chitCreateGroup({
         name: name.trim(),
@@ -394,12 +409,19 @@ export function CreateChitGroupDialog({ onClose }: { onClose: () => void }) {
               First Scheduled Draw Time (optional, IST)
               <input
                 type="datetime-local"
+                min={`${startDate}T00:00`}
                 value={firstDrawLocal}
                 onChange={(e) => setFirstDrawLocal(e.target.value)}
                 className="zk-input"
               />
             </label>
           </div>
+          {computeFirstDueDate(startDate, Number(dueDay)) ? (
+            <p className="text-[11.5px]" style={{ color: "var(--ink-600)" }}>
+              Cycle 1 due date: <strong className="font-mono">{computeFirstDueDate(startDate, Number(dueDay))}</strong>
+              {" · "}Subsequent cycles repeat on the {Number(dueDay) || 24}th{firstDrawLocal ? ` at ${firstDrawLocal.slice(11, 16)} IST` : " at 18:00 IST"}.
+            </p>
+          ) : null}
         </section>
 
         {/* Section 3: Receiver Selection */}

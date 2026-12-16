@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ChitDrawViewer } from "@/components/chit-draw-viewer";
-import { computeWheelTargetAngle, CreateChitGroupDialog } from "@/components/chit-spin-panel";
+import { computeFirstDueDate, computeWheelTargetAngle, CreateChitGroupDialog } from "@/components/chit-spin-panel";
 import { InlineCreateCategoryBox } from "@/components/finance-categories-panel";
 import { SettingsPage } from "@/components/system-pages";
 import { BulkPreviewPanel, EnhancedTable, SidePanel } from "@/components/ui-kit";
@@ -149,6 +149,18 @@ describe("Dynamic Finance Category Inline Creator (FIN-001..FIN-004)", () => {
 
     expect(codeInput.value).toBe("FIN_HALL_RENT");
     expect(screen.getByText(/Route: Bank ← Fee Income/i)).toBeInTheDocument();
+  });
+});
+
+describe("DEF-03 Chit Scheduling Boundary Cases", () => {
+  it("moves Cycle 1 due date to next month when start day exceeds due day and previews IST time", () => {
+    expect(computeFirstDueDate("2026-12-26", 24)).toBe("2027-01-24");
+    expect(computeFirstDueDate("2026-12-10", 24)).toBe("2026-12-24");
+    expect(computeFirstDueDate("2027-02-01", 28)).toBe("2027-02-28");
+
+    withClient(<CreateChitGroupDialog onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/Start Date/i), { target: { value: "2026-12-26" } });
+    expect(screen.getByText("2027-01-24")).toBeInTheDocument();
   });
 });
 

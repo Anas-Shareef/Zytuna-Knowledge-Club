@@ -294,6 +294,7 @@ export type ChitPublicDrawView = {
   scheduled_draw_at: string | null;
   cycle_status: string;
   expires_at: string;
+  viewer_scope?: "club_verified" | "public_masked";
   participants: { ticket_no: number; display_name: string; is_prized: boolean }[];
   active_draw: {
     method: "spin" | "manual";

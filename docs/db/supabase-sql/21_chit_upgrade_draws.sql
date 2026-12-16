@@ -116,6 +116,12 @@ BEGIN
   IF p_max_redraws NOT BETWEEN 0 AND 5 THEN
     RAISE EXCEPTION 'Max redraws must be between 0 and 5' USING ERRCODE = '22023';
   END IF;
+  IF p_start_date IS NULL THEN
+    RAISE EXCEPTION 'Group start date is required' USING ERRCODE = '22023';
+  END IF;
+  IF p_first_draw_at IS NOT NULL AND (p_first_draw_at AT TIME ZONE 'Asia/Kolkata')::date < p_start_date THEN
+    RAISE EXCEPTION 'First scheduled draw time cannot precede group start date' USING ERRCODE = '22023';
+  END IF;
 
   INSERT INTO public.chit_groups (
     name, description, status, total_cycles, member_slots, monthly_installment_paise,
@@ -162,25 +168,44 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
-  g   public.chit_groups;
-  v_n integer;
+  g               public.chit_groups;
+  v_n             integer;
+  v_month_offset  integer;
+  v_draw_time_ist time;
 BEGIN
   PERFORM public.assert_permission('chit', 'create');
   SELECT * INTO g FROM public.chit_groups WHERE id = p_group_id AND deleted_at IS NULL FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Chit group not found' USING ERRCODE = 'P0002'; END IF;
   IF g.start_date IS NULL THEN RAISE EXCEPTION 'Set the group start date first' USING ERRCODE = '22023'; END IF;
 
+  -- DEF-03: If group start day > due_day (e.g. starts 26 Dec, due 24th), Cycle 1 starts next month (24 Jan)
+  v_month_offset := CASE
+    WHEN extract(day FROM g.start_date)::integer > g.due_day THEN 1
+    ELSE 0
+  END;
+
+  -- Preserve configured Asia/Kolkata time-of-day across all recurring cycle draws (default 18:00 IST)
+  v_draw_time_ist := CASE
+    WHEN g.first_draw_at IS NOT NULL THEN (g.first_draw_at AT TIME ZONE 'Asia/Kolkata')::time
+    ELSE time '18:00:00'
+  END;
+
   INSERT INTO public.chit_cycles (group_id, cycle_no, due_date, scheduled_draw_at)
   SELECT g.id,
          n,
-         (date_trunc('month', g.start_date) + make_interval(months => n - 1) + make_interval(days => g.due_day - 1))::date,
+         (date_trunc('month', g.start_date) + make_interval(months => (n - 1) + v_month_offset) + make_interval(days => g.due_day - 1))::date AS due_dt,
          CASE
            WHEN n = 1 AND g.first_draw_at IS NOT NULL THEN g.first_draw_at
-           ELSE (((date_trunc('month', g.start_date) + make_interval(months => n - 1) + make_interval(days => g.due_day - 1))::date::timestamp + interval '18 hours') AT TIME ZONE 'Asia/Kolkata')
+           ELSE ((((date_trunc('month', g.start_date) + make_interval(months => (n - 1) + v_month_offset) + make_interval(days => g.due_day - 1))::date)::timestamp + v_draw_time_ist) AT TIME ZONE 'Asia/Kolkata')
          END
     FROM generate_series(1, g.total_cycles) n
   ON CONFLICT (group_id, cycle_no) DO UPDATE
-    SET scheduled_draw_at = coalesce(chit_cycles.scheduled_draw_at, excluded.scheduled_draw_at);
+    SET due_date = CASE
+          WHEN chit_cycles.status = 'open' AND NOT EXISTS (SELECT 1 FROM public.chit_draws cd WHERE cd.cycle_id = chit_cycles.id)
+          THEN excluded.due_date
+          ELSE chit_cycles.due_date
+        END,
+        scheduled_draw_at = coalesce(chit_cycles.scheduled_draw_at, excluded.scheduled_draw_at);
 
   GET DIAGNOSTICS v_n = ROW_COUNT;
   RETURN v_n;
@@ -1226,10 +1251,14 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, extensions, pg_temp
 AS $$
 DECLARE
-  v_hash  text;
-  v_link  public.chit_draw_links;
-  v_group public.chit_groups;
-  v_cycle public.chit_cycles;
+  v_hash             text;
+  v_link             public.chit_draw_links;
+  v_group            public.chit_groups;
+  v_cycle            public.chit_cycles;
+  v_uid              uuid := auth.uid();
+  v_is_active_staff  boolean := false;
+  v_is_active_member boolean := false;
+  v_show_real_names  boolean := false;
 BEGIN
   IF coalesce(btrim(p_token), '') = '' OR length(btrim(p_token)) < 16 THEN
     RAISE EXCEPTION 'Invalid or expired draw link' USING ERRCODE = '42501';
@@ -1243,9 +1272,36 @@ BEGIN
     RAISE EXCEPTION 'Draw link is invalid, revoked, or expired' USING ERRCODE = '42501';
   END IF;
 
-  IF v_link.require_auth AND auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Sign in as a Zytuna member to view this draw link' USING ERRCODE = '42501';
+  -- DEF-02: Verify authenticated viewer has an active profile AND (approved active membership OR chit staff access)
+  IF v_uid IS NOT NULL THEN
+    SELECT EXISTS (
+      SELECT 1 FROM public.profiles p
+       WHERE p.id = v_uid AND coalesce(p.status, 'active') = 'active'
+         AND (p.role = 'super_admin' OR public.has_permission('chit', 'view'))
+    ) INTO v_is_active_staff;
+
+    SELECT EXISTS (
+      SELECT 1 FROM public.profiles p
+      JOIN public.members m ON m.id = p.member_id
+       WHERE p.id = v_uid
+         AND coalesce(p.status, 'active') = 'active'
+         AND m.deleted_at IS NULL
+         AND m.status = 'active'
+         AND m.approval_status = 'approved'
+    ) INTO v_is_active_member;
   END IF;
+
+  IF v_link.require_auth THEN
+    IF v_uid IS NULL THEN
+      RAISE EXCEPTION 'Sign in with an active, approved Zytuna account to view this draw link' USING ERRCODE = '42501';
+    END IF;
+    IF NOT (v_is_active_staff OR v_is_active_member) THEN
+      RAISE EXCEPTION 'Your account must be active and approved to view this protected draw link' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  -- Show real member display names ONLY to verified active club members/staff; anonymous public links mask names to Ticket aliases
+  v_show_real_names := (v_is_active_staff OR v_is_active_member);
 
   SELECT * INTO v_group FROM public.chit_groups WHERE id = v_link.group_id AND deleted_at IS NULL;
   SELECT * INTO v_cycle FROM public.chit_cycles WHERE id = v_link.cycle_id;
@@ -1263,10 +1319,11 @@ BEGIN
     'scheduled_draw_at', v_cycle.scheduled_draw_at,
     'cycle_status', v_cycle.status,
     'expires_at', v_link.expires_at,
+    'viewer_scope', CASE WHEN v_show_real_names THEN 'club_verified' ELSE 'public_masked' END,
     'participants', coalesce((
       SELECT jsonb_agg(jsonb_build_object(
         'ticket_no', cm.ticket_no,
-        'display_name', m.full_name,
+        'display_name', CASE WHEN v_show_real_names THEN m.full_name ELSE 'Ticket #' || cm.ticket_no END,
         'is_prized', cm.is_prized
       ) ORDER BY cm.ticket_no)
       FROM public.chit_members cm
@@ -1277,7 +1334,7 @@ BEGIN
       SELECT jsonb_build_object(
         'method', d.method,
         'status', d.status,
-        'winner_name', dm.full_name,
+        'winner_name', CASE WHEN v_show_real_names THEN dm.full_name ELSE 'Ticket #' || coalesce(cm.ticket_no::text, '?') END,
         'ticket_no', cm.ticket_no,
         'random_hash', d.random_hash,
         'drawn_at', d.created_at,
@@ -1293,13 +1350,14 @@ BEGIN
       SELECT jsonb_agg(jsonb_build_object(
         'method', dh.method,
         'status', dh.status,
-        'winner_name', dhm.full_name,
+        'winner_name', CASE WHEN v_show_real_names THEN dhm.full_name ELSE 'Ticket #' || coalesce(chm.ticket_no::text, '?') END,
         'voided_reason', dh.voided_reason,
         'drawn_at', dh.created_at,
         'confirmed_at', dh.confirmed_at
       ) ORDER BY dh.created_at DESC)
       FROM public.chit_draws dh
       JOIN public.members dhm ON dhm.id = dh.winner_member_id
+      LEFT JOIN public.chit_members chm ON chm.group_id = v_group.id AND chm.member_id = dh.winner_member_id
       WHERE dh.cycle_id = v_cycle.id
     ), '[]'::jsonb)
   );

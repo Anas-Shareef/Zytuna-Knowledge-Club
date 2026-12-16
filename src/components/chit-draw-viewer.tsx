@@ -101,9 +101,17 @@ export function ChitDrawViewer({ token }: { token: string }) {
             <span className="capitalize">{data.receiver_method}</span>
           </p>
         </div>
-        <div className="text-right">
-          <StatusPill status={data.cycle_status} />
-          <p className="mt-1.5 text-[11px]" style={{ color: "var(--ink-500)" }}>
+        <div className="text-right space-y-1">
+          <div className="flex flex-wrap justify-end gap-1.5">
+            <StatusPill status={data.cycle_status} />
+            {data.viewer_scope && (
+              <StatusPill
+                status={data.viewer_scope === "club_verified" ? "completed" : "info"}
+                label={data.viewer_scope === "club_verified" ? "Verified Member View" : "Public Masked View"}
+              />
+            )}
+          </div>
+          <p className="text-[11px]" style={{ color: "var(--ink-500)" }}>
             Link valid until {formatDateTimeIN(data.expires_at)}
           </p>
         </div>
