@@ -79,6 +79,19 @@ ALTER TABLE public.transaction_categories
   ADD COLUMN IF NOT EXISTS custom_finance boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS description    text;
 
+ALTER TABLE public.platform_settings
+  ADD COLUMN IF NOT EXISTS category       text NOT NULL DEFAULT 'general',
+  ADD COLUMN IF NOT EXISTS default_value  text,
+  ADD COLUMN IF NOT EXISTS effective_from date DEFAULT current_date;
+
+ALTER TABLE public.members
+  ADD COLUMN IF NOT EXISTS archived_at     timestamptz,
+  ADD COLUMN IF NOT EXISTS archived_reason text;
+
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS applied_template_code text,
+  ADD COLUMN IF NOT EXISTS session_revoked_at    timestamptz;
+
 ALTER TABLE public.chit_groups
   ADD COLUMN IF NOT EXISTS description             text,
   ADD COLUMN IF NOT EXISTS archived_at             timestamptz,
@@ -1786,6 +1799,56 @@ $$;
 -- =============================================================================
 -- 6. CHIT REGISTRY ROSTER, LIFECYCLE, COLLECTIONS, DRAWS, PAYOUTS, SAFE DELETE
 -- =============================================================================
+
+-- Ensure Cycle 1+ due dates never precede start_date & preserve configured IST draw time (DEF-03)
+CREATE OR REPLACE FUNCTION public.chit_schedule_cycles(p_group_id uuid)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  g               public.chit_groups;
+  v_n             integer;
+  v_month_offset  integer;
+  v_draw_time_ist time;
+BEGIN
+  PERFORM public.assert_permission('chit', 'create');
+  SELECT * INTO g FROM public.chit_groups WHERE id = p_group_id AND deleted_at IS NULL FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Chit group not found' USING ERRCODE = 'P0002'; END IF;
+  IF g.start_date IS NULL THEN RAISE EXCEPTION 'Set the group start date first' USING ERRCODE = '22023'; END IF;
+
+  v_month_offset := CASE
+    WHEN extract(day FROM g.start_date)::integer > g.due_day THEN 1
+    ELSE 0
+  END;
+
+  v_draw_time_ist := CASE
+    WHEN g.first_draw_at IS NOT NULL THEN (g.first_draw_at AT TIME ZONE 'Asia/Kolkata')::time
+    ELSE time '18:00:00'
+  END;
+
+  INSERT INTO public.chit_cycles (group_id, cycle_no, due_date, scheduled_draw_at)
+  SELECT g.id,
+         n,
+         (date_trunc('month', g.start_date) + make_interval(months => (n - 1) + v_month_offset) + make_interval(days => g.due_day - 1))::date AS due_dt,
+         CASE
+           WHEN n = 1 AND g.first_draw_at IS NOT NULL THEN g.first_draw_at
+           ELSE (((date_trunc('month', g.start_date) + make_interval(months => (n - 1) + v_month_offset) + make_interval(days => g.due_day - 1))::date + v_draw_time_ist) AT TIME ZONE 'Asia/Kolkata')
+         END
+    FROM generate_series(1, g.total_cycles) n
+  ON CONFLICT (group_id, cycle_no) DO UPDATE
+    SET due_date = CASE
+          WHEN chit_cycles.status = 'open' AND NOT EXISTS (SELECT 1 FROM public.chit_draws cd WHERE cd.cycle_id = chit_cycles.id)
+          THEN excluded.due_date
+          ELSE chit_cycles.due_date
+        END,
+        scheduled_draw_at = coalesce(chit_cycles.scheduled_draw_at, excluded.scheduled_draw_at);
+
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+END
+$$;
 
 -- Preview approved chit participants eligible for a new scheme or draft sync
 CREATE OR REPLACE FUNCTION public.chit_draft_roster_preview(p_exclude_group_id uuid DEFAULT NULL)
@@ -3595,6 +3658,7 @@ REVOKE ALL ON FUNCTION
   public.approve_money_event(uuid, text),
   public.reverse_transaction(uuid, text, text),
   public.chit_draft_roster_preview(uuid),
+  public.chit_schedule_cycles(uuid),
   public.chit_create_scheme_from_registry(text, bigint, smallint, smallint, text, boolean, smallint, date, text, timestamptz, boolean),
   public.chit_sync_draft_roster(uuid),
   public.chit_activate_group(uuid),
@@ -3631,6 +3695,7 @@ GRANT EXECUTE ON FUNCTION
   public.approve_money_event(uuid, text),
   public.reverse_transaction(uuid, text, text),
   public.chit_draft_roster_preview(uuid),
+  public.chit_schedule_cycles(uuid),
   public.chit_create_scheme_from_registry(text, bigint, smallint, smallint, text, boolean, smallint, date, text, timestamptz, boolean),
   public.chit_sync_draft_roster(uuid),
   public.chit_activate_group(uuid),
