@@ -260,6 +260,11 @@ export function SignupPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [terms, setTerms] = useState(false);
+  const [optChit, setOptChit] = useState(false);
+  const [chitTermsAccepted, setChitTermsAccepted] = useState(false);
+  const [optWallet, setOptWallet] = useState(false);
+  const [optEmergency, setOptEmergency] = useState(false);
+  const [optZythuna, setOptZythuna] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -277,6 +282,10 @@ export function SignupPage() {
       setError("Please accept the club membership terms to continue.");
       return;
     }
+    if (optChit && !chitTermsAccepted) {
+      setError("Please confirm the Chit Fund terms (₹500/month, due 24th IST, 0% commission).");
+      return;
+    }
     if (!isSupabaseConfigured || !supabase) {
       setError("Supabase is not configured yet.");
       return;
@@ -291,6 +300,13 @@ export function SignupPage() {
         data: {
           full_name: fullName.trim(),
           phone: phone.trim(),
+          fund_requests: {
+            chit: optChit,
+            wallet: optWallet,
+            emergency: optEmergency,
+            zythuna: optZythuna,
+          },
+          chit_terms_accepted: optChit ? chitTermsAccepted : false,
         },
       },
     });
@@ -384,6 +400,75 @@ export function SignupPage() {
             className="zk-input"
           />
         </label>
+
+        <fieldset className="space-y-2 rounded-[12px] p-3" style={{ background: "var(--surface-muted)", border: "1px solid var(--border)" }}>
+          <legend className="px-1 text-[11.5px] font-semibold uppercase tracking-wide" style={{ color: "var(--ink-700)" }}>
+            Optional Fund Requests (Admin Approved)
+          </legend>
+          <p className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>
+            Select any funds you want to join. Requests do not create dues or activate access until an admin approves.
+          </p>
+          <label className="flex items-start gap-2 text-[12px]" style={{ color: "var(--ink-800)" }}>
+            <input
+              type="checkbox"
+              checked={optChit}
+              onChange={(e) => {
+                setOptChit(e.target.checked);
+                if (!e.target.checked) setChitTermsAccepted(false);
+              }}
+              className="mt-0.5 size-4 rounded accent-[var(--brand-700)]"
+            />
+            <span>
+              <strong>Chit Fund</strong> — ₹500/month, due 24th (IST), 0% commission, 1 receiver per monthly cycle.
+            </span>
+          </label>
+          {optChit ? (
+            <label className="ml-6 flex items-start gap-2 rounded-[8px] p-2 text-[11.5px]" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--ink-700)" }}>
+              <input
+                type="checkbox"
+                checked={chitTermsAccepted}
+                onChange={(e) => setChitTermsAccepted(e.target.checked)}
+                className="mt-0.5 size-3.5 rounded accent-[var(--brand-700)]"
+              />
+              <span>
+                I understand approved Chit Fund participation commits ₹500/month across N tenure cycles (including after receiving a pot).
+              </span>
+            </label>
+          ) : null}
+          <label className="flex items-start gap-2 text-[12px]" style={{ color: "var(--ink-800)" }}>
+            <input
+              type="checkbox"
+              checked={optWallet}
+              onChange={(e) => setOptWallet(e.target.checked)}
+              className="mt-0.5 size-4 rounded accent-[var(--brand-700)]"
+            />
+            <span>
+              <strong>Wallet</strong> — Member financial wallet account for top-ups, payouts &amp; transfers (service access, no fee).
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-[12px]" style={{ color: "var(--ink-800)" }}>
+            <input
+              type="checkbox"
+              checked={optEmergency}
+              onChange={(e) => setOptEmergency(e.target.checked)}
+              className="mt-0.5 size-4 rounded accent-[var(--brand-700)]"
+            />
+            <span>
+              <strong>Emergency Fund</strong> — Optional mutual emergency assistance membership.
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-[12px]" style={{ color: "var(--ink-800)" }}>
+            <input
+              type="checkbox"
+              checked={optZythuna}
+              onChange={(e) => setOptZythuna(e.target.checked)}
+              className="mt-0.5 size-4 rounded accent-[var(--brand-700)]"
+            />
+            <span>
+              <strong>Zytuna Fund</strong> — Optional shared club corpus participation.
+            </span>
+          </label>
+        </fieldset>
 
         <label className="flex items-start gap-2 pt-1 text-[12px]" style={{ color: "var(--ink-700)" }}>
           <input

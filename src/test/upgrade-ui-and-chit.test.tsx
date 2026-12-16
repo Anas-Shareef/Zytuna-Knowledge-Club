@@ -107,22 +107,42 @@ describe("EnhancedTable & BulkPreviewPanel (UI-005..UI-007)", () => {
 });
 
 describe("Zero-commission Chit creation & Wheel geometry (CHIT-001..CHIT-020)", () => {
-  it("calculates cycles, pot, lifetime collection, and obligation with zero commission and hybrid default", () => {
-    withClient(<CreateChitGroupDialog onClose={vi.fn()} />);
+  it("derives cycles, pot, lifetime collection, and obligation from registry preview with zero commission and hybrid default", () => {
+    const preview = {
+      included: Array.from({ length: 20 }, (_, i) => ({
+        member_id: `m-${i + 1}`,
+        member_number: `ZKC-${1001 + i}`,
+        full_name: `Student ${i + 1}`,
+        ticket_no: i + 1,
+      })),
+      excluded: [
+        {
+          member_id: "m-21",
+          member_number: "ZKC-1021",
+          full_name: "Student 21",
+          chit_status: "not_enrolled",
+          reason: "Not opted into Chit Fund",
+        },
+      ],
+      participant_count: 20,
+      total_cycles: 20,
+    };
+    withClient(<CreateChitGroupDialog onClose={vi.fn()} initialPreview={preview} />);
 
-    expect(screen.getByText("12 cycles")).toBeInTheDocument();
-    expect(screen.getByText("₹72,000")).toBeInTheDocument();
+    expect(screen.getByText("20 cycles")).toBeInTheDocument();
+    expect(screen.getAllByText(/₹10,000/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("₹2,00,000")).toBeInTheDocument();
     expect(screen.queryByLabelText(/Commission/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Auction/i)).not.toBeInTheDocument();
 
     const modeSelect = screen.getByLabelText(/Selection Mode/i) as HTMLSelectElement;
     expect(modeSelect.value).toBe("hybrid");
 
-    fireEvent.change(screen.getByLabelText(/Member Slots & Cycles/i), { target: { value: "10" } });
     fireEvent.change(screen.getByLabelText(/^Monthly Installment \(₹\)/i), { target: { value: "1000" } });
 
-    expect(screen.getByText("10 cycles")).toBeInTheDocument();
-    expect(screen.getByText("₹1,00,000")).toBeInTheDocument();
+    expect(screen.getByText("20 cycles")).toBeInTheDocument();
+    expect(screen.getAllByText(/₹20,000/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("₹4,00,000")).toBeInTheDocument();
   });
 
   it("computes deterministic target wheel rotation within the chosen winner slice", () => {

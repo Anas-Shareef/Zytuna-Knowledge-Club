@@ -35,6 +35,7 @@ import { toFinanceError } from "@/lib/finance-errors";
 import {
   financeRepo,
   type ChitDueRow,
+  type FundCode,
   type JsonRecord,
 } from "@/lib/finance-repositories";
 import { formatDateIN, formatDateTimeIN, formatINR, formatPaise } from "@/lib/format";
@@ -303,6 +304,7 @@ export function MemberOverview() {
   const withdrawnPaise = Number(wallet["withdrawn_paise"] ?? 0);
 
   const nextUnpaid = dues.find((d) => d.state !== "paid" && d.state !== "waived");
+  const fundMemberships = (data?.["fund_memberships"] as Record<string, JsonRecord> | undefined) ?? {};
   const showPushPrompt =
     isSupabaseConfigured &&
     ((pushQuery.data && pushQuery.data.devices === 0 && pushQuery.data.enabled) || isIosNeedingHomeScreen());
@@ -396,6 +398,44 @@ export function MemberOverview() {
             <ChitDueCard due={nextUnpaid} nowMs={nowMs} onPay={setPayingDue} />
           </div>
         ) : null}
+
+        <section className="zk-card p-4">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[13px] font-semibold" style={{ color: "var(--ink-900)" }}>
+                My Fund Access &amp; Participations
+              </p>
+              <p className="text-[11.5px]" style={{ color: "var(--ink-500)" }}>
+                Participation is opt-in and admin-approved. Request or review each fund independently.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {(
+              [
+                { code: "chit", label: "Chit Fund", to: "/member/chit" },
+                { code: "wallet", label: "Wallet", to: "/member/wallet" },
+                { code: "emergency", label: "Emergency Fund", to: "/member/emergency" },
+                { code: "zythuna", label: "Zytuna Fund", to: "/member/zythuna" },
+              ] as const
+            ).map((f) => {
+              const st = String(fundMemberships[f.code]?.["status"] ?? "not_enrolled");
+              return (
+                <Link
+                  key={f.code}
+                  to={f.to as never}
+                  className="flex items-center justify-between rounded-[10px] px-3 py-2.5 transition-colors hover:opacity-90"
+                  style={{ background: "var(--surface-muted)", border: "1px solid var(--border)" }}
+                >
+                  <span className="text-[12.5px] font-semibold" style={{ color: "var(--ink-800)" }}>
+                    {f.label}
+                  </span>
+                  <StatusPill status={st} />
+                </Link>
+              );
+            })}
+          </div>
+        </section>
 
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(290px,0.9fr)]">
           <section
@@ -525,6 +565,154 @@ export function MemberOverview() {
  * 2. MEMBER WALLET PAGE
  * ==========================================================================*/
 
+function FundParticipationBanner({
+  fundCode,
+  label,
+  description,
+  membership,
+  onUpdated,
+}: {
+  fundCode: FundCode;
+  label: string;
+  description: string;
+  membership?: JsonRecord | undefined;
+  onUpdated: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const status = String(membership?.["status"] ?? "not_enrolled");
+  const effectiveDate = membership?.["effective_date"] ? String(membership["effective_date"]) : null;
+  const reason = membership?.["reason"] ? String(membership["reason"]) : null;
+  const [termsChecked, setTermsChecked] = useState(false);
+  const [note, setNote] = useState("");
+  const [showExit, setShowExit] = useState(false);
+  const [exitReason, setExitReason] = useState("");
+
+  const reqMut = useMutation({
+    mutationFn: () => financeRepo.memberRequestFundParticipation(fundCode, fundCode === "chit" ? termsChecked : true, note),
+    onSuccess: () => {
+      toast.success(`${label} participation request submitted for admin approval.`);
+      setNote("");
+      void queryClient.invalidateQueries({ queryKey: ["member"] });
+      onUpdated();
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  const exitMut = useMutation({
+    mutationFn: () => financeRepo.memberRequestFundExit(fundCode, exitReason),
+    onSuccess: () => {
+      toast.success(`Exit request submitted for ${label}.`);
+      setExitReason("");
+      setShowExit(false);
+      void queryClient.invalidateQueries({ queryKey: ["member"] });
+      onUpdated();
+    },
+    onError: (err) => toast.error(toFinanceError(err).message),
+  });
+
+  return (
+    <section className="zk-card space-y-3 p-4" style={{ borderColor: status === "approved" ? "var(--border)" : "var(--brand-500)" }}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="m-0 text-[15px] font-semibold" style={{ color: "var(--ink-900)" }}>{label} Membership</h2>
+            <StatusPill status={status} />
+          </div>
+          <p className="mt-0.5 text-[12px]" style={{ color: "var(--ink-600)" }}>{description}</p>
+          {effectiveDate || reason ? (
+            <p className="mt-1 text-[11.5px]" style={{ color: "var(--ink-500)" }}>
+              {effectiveDate ? `Effective ${formatDateIN(effectiveDate)}` : ""}
+              {effectiveDate && reason ? " · " : ""}
+              {reason ?? ""}
+            </p>
+          ) : null}
+        </div>
+        {status === "approved" ? (
+          <button type="button" onClick={() => setShowExit((v) => !v)} className="zk-btn zk-btn-secondary zk-btn-sm">
+            {showExit ? "Cancel exit" : "Request exit"}
+          </button>
+        ) : null}
+      </div>
+
+      {status === "requested" ? (
+        <p className="rounded-[10px] px-3 py-2 text-[12px]" style={{ background: "var(--warning-bg)", color: "var(--warning)" }}>
+          Your request is pending administrator approval. No dues or charges apply while pending.
+        </p>
+      ) : null}
+
+      {status === "suspended" ? (
+        <p className="rounded-[10px] px-3 py-2 text-[12px]" style={{ background: "var(--danger-bg)", color: "var(--danger)" }}>
+          Participation is currently suspended{reason ? `: ${reason}` : "."} Historical records remain visible.
+        </p>
+      ) : null}
+
+      {status === "exit_pending" ? (
+        <p className="rounded-[10px] px-3 py-2 text-[12px]" style={{ background: "var(--warning-bg)", color: "var(--warning)" }}>
+          Exit request under admin review. Any active scheme obligations remain frozen until settled.
+        </p>
+      ) : null}
+
+      {showExit && status === "approved" ? (
+        <div className="space-y-2 rounded-[10px] p-3" style={{ background: "var(--surface-muted)", border: "1px solid var(--border)" }}>
+          <p className="text-[12px]" style={{ color: "var(--ink-700)" }}>
+            Existing active chit obligations remain unchanged until the current tenure settles; exit applies cleanly to future cycles or new tenures.
+          </p>
+          <input
+            value={exitReason}
+            onChange={(e) => setExitReason(e.target.value)}
+            placeholder="Reason for exit request (min 3 characters)..."
+            className="zk-input"
+          />
+          <button
+            type="button"
+            disabled={exitReason.trim().length < 3 || exitMut.isPending}
+            onClick={() => exitMut.mutate()}
+            className="zk-btn zk-btn-secondary zk-btn-sm"
+          >
+            {exitMut.isPending ? <Loader2 size={13} className="animate-spin" /> : null}
+            Submit Exit Request
+          </button>
+        </div>
+      ) : null}
+
+      {status === "not_enrolled" || status === "rejected" || status === "ended" ? (
+        <div className="space-y-2.5 rounded-[10px] p-3" style={{ background: "var(--surface-muted)", border: "1px solid var(--border)" }}>
+          {fundCode === "chit" ? (
+            <label className="flex items-start gap-2 text-[12px]" style={{ color: "var(--ink-800)" }}>
+              <input
+                type="checkbox"
+                checked={termsChecked}
+                onChange={(e) => setTermsChecked(e.target.checked)}
+                className="mt-0.5 size-4 rounded accent-[var(--brand-700)]"
+              />
+              <span>
+                I agree to the Chit Fund terms: ₹500/month installment, due 24th (IST), 0% commission, 1 receiver per cycle, and continuing installments until tenure completion.
+              </span>
+            </label>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={`Optional note for ${label} request...`}
+              className="zk-input flex-1"
+            />
+            <button
+              type="button"
+              disabled={(fundCode === "chit" && !termsChecked) || reqMut.isPending}
+              onClick={() => reqMut.mutate()}
+              className="zk-btn zk-btn-primary zk-btn-sm"
+            >
+              {reqMut.isPending ? <Loader2 size={13} className="animate-spin" /> : null}
+              Request {label} Participation
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 export function MemberWalletPage() {
   const queryClient = useQueryClient();
   const [topupAmount, setTopupAmount] = useState("");
@@ -547,6 +735,10 @@ export function MemberWalletPage() {
   const wallet = (dashQuery.data?.["wallet"] as JsonRecord | undefined) ?? {};
   const memberId = String(dashQuery.data?.["member_id"] ?? "");
   const availablePaise = Number(wallet["available_paise"] ?? 0);
+  const walletStatus = String(wallet["wallet_status"] ?? "active");
+  const walletMembership = ((dashQuery.data?.["fund_memberships"] as Record<string, JsonRecord> | undefined) ?? {})["wallet"];
+  const walletAccessStatus = String(walletMembership?.["status"] ?? "not_enrolled");
+  const canTransactWallet = walletAccessStatus === "approved" && walletStatus !== "frozen";
 
   const stmtQuery = useQuery({
     queryKey: ["member", "wallet-statement", memberId],
@@ -606,6 +798,21 @@ export function MemberWalletPage() {
       />
 
       <LiveState error={dashQuery.error} scope="wallet" demo={!isSupabaseConfigured}>
+        <FundParticipationBanner
+          fundCode="wallet"
+          label="Wallet"
+          description="Financial account service for verified payouts, top-ups, and chit settlements (no membership fee)."
+          membership={walletMembership}
+          onUpdated={() => void dashQuery.refetch()}
+        />
+
+        {walletStatus === "frozen" ? (
+          <div className="zk-card flex items-start gap-2.5 p-3.5 text-[12.5px]" style={{ background: "var(--danger-bg)", borderColor: "var(--danger)", color: "var(--danger)" }}>
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+            <span>Your wallet is currently frozen. Your balance remains intact and visible, while deposits and withdrawals are paused.</span>
+          </div>
+        ) : null}
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard label="Available" value={formatPaise(availablePaise)} icon={WalletCards} comparisonText="Withdrawable now" />
           <StatCard label="Pending" value={formatPaise(Number(wallet["pending_paise"] ?? 0))} icon={Clock3} comparisonText="Awaiting verification" />
@@ -613,6 +820,7 @@ export function MemberWalletPage() {
           <StatCard label="Withdrawn" value={formatPaise(Number(wallet["withdrawn_paise"] ?? 0))} icon={ArrowUpFromLine} comparisonText="Total paid out" />
         </div>
 
+        {canTransactWallet ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <form
             onSubmit={(e) => {
@@ -684,6 +892,7 @@ export function MemberWalletPage() {
             </button>
           </form>
         </div>
+        ) : null}
 
         <section className="zk-card overflow-hidden p-0">
           <div className="px-5 py-4" style={{ borderBottom: "1px solid var(--divider)" }}>
@@ -740,6 +949,8 @@ export function MemberChitPage({ title = "Chit fund" }: { title?: string }) {
     void queryClient.invalidateQueries({ queryKey: ["member", "chit"] });
   });
 
+  const membership = chitQuery.data?.["membership"] as JsonRecord | undefined;
+  const chitStatus = String(membership?.["status"] ?? "not_enrolled");
   const groups = (chitQuery.data?.["groups"] as JsonRecord[] | undefined) ?? [];
   const dues = (chitQuery.data?.["dues"] as ChitDueRow[] | undefined) ?? [];
   const payouts = (chitQuery.data?.["payouts"] as JsonRecord[] | undefined) ?? [];
@@ -759,6 +970,14 @@ export function MemberChitPage({ title = "Chit fund" }: { title?: string }) {
       />
 
       <LiveState error={chitQuery.error} scope="chit" demo={!isSupabaseConfigured}>
+        <FundParticipationBanner
+          fundCode="chit"
+          label="Chit Fund"
+          description="Optional monthly ₹500 chit tenure (due 24th IST, 0% commission). Only approved participants join cycles and draws."
+          membership={membership}
+          onUpdated={() => void chitQuery.refetch()}
+        />
+
         {groups.length > 0 ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {groups.map((g) => (
@@ -770,15 +989,26 @@ export function MemberChitPage({ title = "Chit fund" }: { title?: string }) {
                 <p className="text-[12px]" style={{ color: "var(--ink-500)" }}>
                   Ticket #{String(g["ticket_no"])} · Due {String(g["due_day"])}th · Method: {String(g["receiver_method"]).toUpperCase()}
                 </p>
+                {g["next_draw_at"] ? (
+                  <p className="text-[11.5px]" style={{ color: "var(--brand-700)" }}>
+                    Cycle {String(g["next_cycle_no"] ?? "")} draw: {formatDateTimeIN(String(g["next_draw_at"]))}
+                  </p>
+                ) : null}
                 <div className="flex justify-between pt-2 text-[12.5px]" style={{ borderTop: "1px solid var(--divider)" }}>
                   <span>Monthly: <strong>{formatPaise(Number(g["monthly_installment_paise"] ?? 0))}</strong></span>
-                  <span>{g["is_prized"] ? `Prized (C${String(g["prize_cycle_no"])})` : "Not yet prized"}</span>
+                  <span>
+                    Receiver Status:{" "}
+                    <strong>
+                      {g["is_prized"] ? `Received (Cycle ${String(g["prize_cycle_no"])})` : "Eligible / Pending"}
+                    </strong>
+                  </span>
                 </div>
               </div>
             ))}
           </div>
         ) : null}
 
+        {chitStatus === "approved" || dues.length > 0 ? (
         <section className="zk-card space-y-3">
           <div className="flex items-center gap-2">
             <CalendarDays size={16} style={{ color: "var(--brand-700)" }} />
@@ -796,6 +1026,7 @@ export function MemberChitPage({ title = "Chit fund" }: { title?: string }) {
             </div>
           )}
         </section>
+        ) : null}
 
         <div className="grid gap-4 lg:grid-cols-2">
           <section className="zk-card space-y-2.5">
@@ -889,6 +1120,8 @@ export function MemberEmergencyPage() {
     onError: (err) => toast.error(toFinanceError(err).message),
   });
 
+  const membership = query.data?.["membership"] as JsonRecord | undefined;
+  const emStatus = String(membership?.["status"] ?? "not_enrolled");
   const elig = (query.data?.["eligibility"] as JsonRecord | undefined) ?? {};
   const reasons = (query.data?.["reasons"] as { code: string; name: string }[] | undefined) ?? [];
   const requests = (query.data?.["requests"] as JsonRecord[] | undefined) ?? [];
@@ -904,6 +1137,14 @@ export function MemberEmergencyPage() {
       />
 
       <LiveState error={query.error} scope="emergency" demo={!isSupabaseConfigured}>
+        <FundParticipationBanner
+          fundCode="emergency"
+          label="Emergency Fund"
+          description="Optional mutual emergency assistance pool (separate contributions and assistance requests)."
+          membership={membership}
+          onUpdated={() => void query.refetch()}
+        />
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard label="Months Active" value={String(elig["months_active"] ?? 0)} icon={HeartHandshake} comparisonText="Membership tenure" />
           <StatCard label="Your Contributions" value={formatPaise(Number(elig["contributed_paise"] ?? 0))} icon={WalletCards} comparisonText="Verified total" />
@@ -954,9 +1195,9 @@ export function MemberEmergencyPage() {
               Details
               <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Describe the emergency and supporting details..." className="zk-textarea" />
             </label>
-            <button type="submit" disabled={submitMutation.isPending} className="zk-btn zk-btn-primary w-full">
+            <button type="submit" disabled={submitMutation.isPending || emStatus !== "approved"} className="zk-btn zk-btn-primary w-full">
               {submitMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : null}
-              Submit Request
+              {emStatus === "approved" ? "Submit Request" : "Requires Approved Emergency Membership"}
             </button>
           </form>
 
@@ -1044,6 +1285,8 @@ export function MemberZythunaPage() {
     onError: (err) => toast.error(toFinanceError(err).message),
   });
 
+  const membership = query.data?.["membership"] as JsonRecord | undefined;
+  const zfStatus = String(membership?.["status"] ?? "not_enrolled");
   const contributions = (query.data?.["contributions"] as JsonRecord[] | undefined) ?? [];
   const distributions = (query.data?.["distributions"] as JsonRecord[] | undefined) ?? [];
 
@@ -1056,6 +1299,14 @@ export function MemberZythunaPage() {
       />
 
       <LiveState error={query.error} scope="Zytuna fund" demo={!isSupabaseConfigured}>
+        <FundParticipationBanner
+          fundCode="zythuna"
+          label="Zytuna Fund"
+          description="Optional monthly Zytuna fund participation and distributions."
+          membership={membership}
+          onUpdated={() => void query.refetch()}
+        />
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <StatCard label="Your Total Contributed" value={formatPaise(Number(query.data?.["total_contributed_paise"] ?? 0))} icon={Landmark} comparisonText="Verified contributions" />
           <StatCard label="Zytuna Fund Corpus" value={formatPaise(Number(query.data?.["corpus_paise"] ?? 0))} icon={WalletCards} comparisonText="Total ledger pool" />
@@ -1082,8 +1333,8 @@ export function MemberZythunaPage() {
               UTR / Reference
               <input required value={utr} onChange={(e) => setUtr(e.target.value)} className="zk-input" />
             </label>
-            <button type="submit" disabled={mutation.isPending} className="zk-btn zk-btn-primary w-full">
-              Submit Contribution
+            <button type="submit" disabled={mutation.isPending || zfStatus !== "approved"} className="zk-btn zk-btn-primary w-full">
+              {zfStatus === "approved" ? "Submit Contribution" : "Requires Approved Zytuna Membership"}
             </button>
           </form>
 

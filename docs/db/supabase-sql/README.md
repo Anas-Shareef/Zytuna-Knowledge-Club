@@ -1,4 +1,16 @@
-# Supabase installation order
+# Zytuna Database Installation & PRD 3 Upgrade Guide
+
+## PRD 3 Consolidated Database Strategy (v3.0.0 — Recommended)
+
+| Scenario | File(s) to Run | Notes |
+| :--- | :--- | :--- |
+| **Fresh empty Supabase DB** | [`00_COMPLETE_SCHEMA.sql`](./00_COMPLETE_SCHEMA.sql) → [`02_DATABASE_VERIFICATION.sql`](./02_DATABASE_VERIFICATION.sql) | **NEVER** run `00_COMPLETE_SCHEMA.sql` against an existing production database (enforced by top-level preflight guard). |
+| **Existing database upgrade (after 01–17, with or without 18–27)** | [`01_PRD3_DATABASE_UPGRADE.sql`](./01_PRD3_DATABASE_UPGRADE.sql) → [`02_DATABASE_VERIFICATION.sql`](./02_DATABASE_VERIFICATION.sql) | Single transactional (`BEGIN ... COMMIT`), versioned (`3.0.0`), idempotent upgrade. Consolidates `DEF-01..03`, `DEF-10`, member financial registry, automatic chit roster/cycles, partial/wallet collections, group-scoped payout settlement, safe hard-delete of unused drafts, and reconciled flow reporting. |
+| **Staging integration tests (synthetic fixtures)** | [`staging/03_PRD3_STAGING_INTEGRATION_TESTS.sql`](./staging/03_PRD3_STAGING_INTEGRATION_TESTS.sql) | Runs inside `BEGIN; ... ROLLBACK;` on **staging only**; covers PRD 3 Acceptance Tests 1–10. Never execute on production. |
+
+---
+
+# Legacy Modular Installation Order (01–17 Preserved History)
 
 Run these files in the **Supabase SQL Editor**, one complete file at a time, in this exact order. For each file click **New query**, clear the editor, paste the entire file (from its first comment through its last semicolon), then click **Run**. Never paste or run an isolated fragment from the middle of a function.
 
